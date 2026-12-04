@@ -4,10 +4,12 @@ import base64
 import json
 import os
 import subprocess
-import time
-import selectors
 import uuid
+from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
+
+from app.judge_process import JudgePreparationError, OutputLimitExceeded, TestRun, bounded_run as _bounded_run, decode_output
 
 DOCKER_CPUS = os.getenv("OJ_DOCKER_CPUS", "1")
 DOCKER_PIDS_LIMIT = os.getenv("OJ_DOCKER_PIDS_LIMIT", "64")
@@ -15,7 +17,8 @@ PYTHON_IMAGE = os.getenv("OJ_PYTHON_IMAGE", "python:3.11-slim")
 C_IMAGE = os.getenv("OJ_C_IMAGE", "oj-gcc:13")
 CPP_IMAGE = os.getenv("OJ_CPP_IMAGE", "oj-gcc:13")
 JAVA_IMAGE = os.getenv("OJ_JAVA_IMAGE", "eclipse-temurin:17")
-MAX_OUTPUT_BYTES = max(1024, int(os.getenv("OJ_MAX_OUTPUT_BYTES", str(1024 * 1024))))
+COMPILE_TIMEOUT_SECONDS = 90
+ARTIFACT_DIRECTORY = "/judge-artifacts"
 
 SUPPORTED_LANGUAGES = {
     "python": {"label": "Python 3", "image": PYTHON_IMAGE},
@@ -174,50 +177,32 @@ __OJ_METRICS__{"runtime_ms":%s,"memory_kb":%s,"timed_out":%s,"oom_killed":%s}
 exit "$rc"
 '''
 
-LANGUAGE_SCRIPTS = {
-    "c": r'''
-set -eu
-OJ_INPUT_FILE=/tmp/oj_input
-cat > "$OJ_INPUT_FILE"
-export OJ_INPUT_FILE
-printf "%s" "$OJ_CODE_B64" | base64 -d > /tmp/main.c
-if ! gcc -std=c11 -O2 -pipe /tmp/main.c -o /tmp/main 2>/tmp/compile.err; then
-  echo "__OJ_PHASE__compile" >&2
-  cat /tmp/compile.err >&2
-  exit 101
-fi
-set -- /tmp/main
-''' + RUN_WITH_METRICS_SH + r'''
-''',
-    "cpp": r'''
-set -eu
-OJ_INPUT_FILE=/tmp/oj_input
-cat > "$OJ_INPUT_FILE"
-export OJ_INPUT_FILE
-printf "%s" "$OJ_CODE_B64" | base64 -d > /tmp/main.cpp
-if ! g++ -std=c++17 -O2 -pipe /tmp/main.cpp -o /tmp/main 2>/tmp/compile.err; then
-  echo "__OJ_PHASE__compile" >&2
-  cat /tmp/compile.err >&2
-  exit 101
-fi
-set -- /tmp/main
-''' + RUN_WITH_METRICS_SH + r'''
-''',
-    "java": r'''
-set -eu
-OJ_INPUT_FILE=/tmp/oj_input
-cat > "$OJ_INPUT_FILE"
-export OJ_INPUT_FILE
-printf "%s" "$OJ_CODE_B64" | base64 -d > /tmp/Main.java
-if ! javac /tmp/Main.java 2>/tmp/compile.err; then
-  echo "__OJ_PHASE__compile" >&2
-  cat /tmp/compile.err >&2
-  exit 101
-fi
-set -- java -cp /tmp Main
-''' + RUN_WITH_METRICS_SH + r'''
-''',
+COMPILE_COMMANDS = {
+    "c": ("main.c", ("gcc", "-std=c11", "-O2", "-pipe", "main.c", "-o", "main")),
+    "cpp": ("main.cpp", ("g++", "-std=c++17", "-O2", "-pipe", "main.cpp", "-o", "main")),
+    "java": ("Main.java", ("javac", "-d", ".", "Main.java")),
 }
+DOCKER_COMPILE_COMMAND = r'''
+set -eu
+printf '%s' "$OJ_CODE_B64" | base64 -d > "$1"
+shift
+set +e
+timeout --kill-after=2s 85s "$@"
+result=$?
+set -e
+if [ "$result" -eq 124 ]; then exit 102; fi
+if [ "$result" -ne 0 ]; then exit 101; fi
+if [ -f main ]; then
+    cp main /judge-artifacts/
+else
+    find . -maxdepth 1 -type f -name '*.class' -exec cp -t /judge-artifacts/ -- {} +
+fi
+'''
+DOCKER_RUN_COMMAND = r'''
+set -eu
+OJ_INPUT_FILE=/tmp/oj_input
+cat > "$OJ_INPUT_FILE"
+''' + RUN_WITH_METRICS_SH
 
 
 def _split_metrics(stderr_text: str) -> tuple[str, int, int, bool, bool]:
@@ -264,7 +249,7 @@ def _docker_available() -> tuple[bool, str]:
     return True, ""
 
 
-def _base_docker_command(image: str, memory_limit: int) -> list[str]:
+def _base_docker_command(memory_limit: int) -> list[str]:
     return [
         "docker", "run", "--rm", "-i",
         "--network", "none",
@@ -277,63 +262,6 @@ def _base_docker_command(image: str, memory_limit: int) -> list[str]:
     ]
 
 
-class OutputLimitExceeded(Exception):
-    pass
-
-
-def _bounded_run(command: list[str], input_data: bytes, timeout: float):
-    """Stream both output pipes with a strict combined cap; never buffer unbounded output."""
-    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE) as process:
-        stdout, stderr = bytearray(), bytearray()
-        pending = memoryview(input_data)
-        deadline = time.monotonic() + timeout
-        try:
-            with selectors.DefaultSelector() as selector:
-                for stream in (process.stdout, process.stderr):
-                    os.set_blocking(stream.fileno(), False)
-                    selector.register(stream, selectors.EVENT_READ)
-                if pending:
-                    os.set_blocking(process.stdin.fileno(), False)
-                    selector.register(process.stdin, selectors.EVENT_WRITE)
-                else:
-                    process.stdin.close()
-                while selector.get_map():
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        raise subprocess.TimeoutExpired(command, timeout)
-                    for key, _ in selector.select(min(remaining, 0.1)):
-                        stream = key.fileobj
-                        if stream is process.stdin:
-                            try:
-                                size = os.write(stream.fileno(), pending[:65536])
-                                pending = pending[size:]
-                            except BrokenPipeError:
-                                pending = pending[len(pending):]
-                            except BlockingIOError:
-                                continue
-                            if not pending:
-                                selector.unregister(stream)
-                                stream.close()
-                            continue
-                        try:
-                            chunk = os.read(stream.fileno(), 65536)
-                        except BlockingIOError:
-                            continue
-                        if not chunk:
-                            selector.unregister(stream)
-                            continue
-                        if len(stdout) + len(stderr) + len(chunk) > MAX_OUTPUT_BYTES:
-                            raise OutputLimitExceeded()
-                        (stdout if stream is process.stdout else stderr).extend(chunk)
-                process.wait(timeout=max(0.001, deadline - time.monotonic()))
-        except BaseException:
-            process.kill()
-            process.wait()
-            raise
-        return subprocess.CompletedProcess(command, process.returncode, bytes(stdout), bytes(stderr))
-
-
 def _remove_container(container_name: str) -> None:
     try:
         subprocess.run(["docker", "rm", "-f", container_name], stdout=subprocess.DEVNULL,
@@ -342,90 +270,157 @@ def _remove_container(container_name: str) -> None:
         pass
 
 
-def _run_test(language: str, code: str, input_data: str, time_limit: int, memory_limit: int) -> tuple[int, str, str, int, int, bool, bool, str]:
-    language = normalize_language(language)
-    encoded_code = base64.b64encode(code.encode("utf-8")).decode("ascii")
-    started = time.perf_counter()
-    if language == "python":
-        command = _base_docker_command(PYTHON_IMAGE, memory_limit) + [
-            "-e", f"OJ_TIME_LIMIT={float(time_limit)}",
-            "-e", f"OJ_CODE_B64={encoded_code}",
-            PYTHON_IMAGE,
-            "python", "-c", PYTHON_RUNNER_CODE,
-        ]
-    elif language in LANGUAGE_SCRIPTS:
-        image = SUPPORTED_LANGUAGES[language]["image"]
-        command = _base_docker_command(image, memory_limit) + [
-            "-e", f"OJ_TIME_LIMIT={float(time_limit)}",
-            "-e", f"OJ_CODE_B64={encoded_code}",
-            image,
-            "sh", "-lc", LANGUAGE_SCRIPTS[language],
-        ]
-    else:
-        return 127, "", f"지원하지 않는 언어입니다: {language}", 0, 0, False, False, "system"
+def _run_docker(image: str, memory_limit: int, options: list[str], args: list[str],
+                input_data: bytes, timeout: float):
     container_name = "oj-run-" + uuid.uuid4().hex
-    command[2:2] = ["--name", container_name, "--log-driver", "none"]
+    command = _base_docker_command(memory_limit)
+    command.extend(["--name", container_name, "--log-driver", "none", *options, image, *args])
     try:
-        # 컴파일 언어는 컨테이너 시작/컴파일 시간이 문제 시간 제한에 섞이면 안 된다.
-        # 실제 프로그램 실행은 컨테이너 내부 timeout으로 제한하고, 바깥 timeout은 Docker hang 방지용으로 넉넉히 둔다.
-        completed = _bounded_run(command, input_data.encode("utf-8"), max(float(time_limit) + 30, 90))
-    except FileNotFoundError as exc:
-        return 127, "", f"Docker 명령을 찾을 수 없습니다. worker 컨테이너에 Docker CLI가 설치되어 있는지 확인하세요.\n{exc}", 0, 0, False, False, "system"
-    except subprocess.TimeoutExpired:
-        return 125, "", "채점 컨테이너 준비 또는 실행이 비정상적으로 오래 걸렸습니다. Docker 이미지 다운로드/실행 상태를 확인하세요.", 0, 0, False, False, "system"
-    except OutputLimitExceeded:
-        return 1, "", "출력 제한을 초과했습니다.", 0, 0, False, False, "output"
+        return _bounded_run(command, input_data, timeout)
     finally:
         _remove_container(container_name)
-    stdout_text = (completed.stdout or b"").decode("utf-8", errors="replace")
-    stderr_text = (completed.stderr or b"").decode("utf-8", errors="replace")
-    user_stderr, runtime_ms, memory_kb, timed_out, oom_killed = _split_metrics(stderr_text)
-    if completed.returncode in {125, 126, 127} and "__OJ_METRICS__" not in stderr_text:
-        return completed.returncode, "", stderr_text or "채점 컨테이너 실행 오류입니다.", 0, 0, False, False, "system"
-    phase = "compile" if "__OJ_PHASE__compile" in user_stderr or completed.returncode == 101 else "run"
-    user_stderr = user_stderr.replace("__OJ_PHASE__compile", "").strip()
-    return completed.returncode, stdout_text, user_stderr, runtime_ms, memory_kb, timed_out, oom_killed, phase
+
+
+def _run_test(language: str, code: str, input_data: str, time_limit: int, memory_limit: int,
+              volume: str | None = None) -> TestRun:
+    options = ["-e", f"OJ_TIME_LIMIT={float(time_limit)}"]
+    if language == "python":
+        options.extend(["-e", f"OJ_CODE_B64={_source_argument(code)}"])
+        args = ["python", "-c", PYTHON_RUNNER_CODE]
+    else:
+        options.extend([
+            "--mount", f"type=volume,src={volume},dst={ARTIFACT_DIRECTORY},readonly,volume-nocopy",
+        ])
+        entrypoint = ["java", "-cp", ARTIFACT_DIRECTORY, "Main"] if language == "java" else [f"{ARTIFACT_DIRECTORY}/main"]
+        args = ["sh", "-c", DOCKER_RUN_COMMAND, "judge", *entrypoint]
+    try:
+        completed = _run_docker(
+            SUPPORTED_LANGUAGES[language]["image"], memory_limit, options, args,
+            input_data.encode("utf-8"), max(float(time_limit) + 30, 90),
+        )
+    except OSError as exc:
+        return TestRun(127, stderr=f"채점 컨테이너를 실행할 수 없습니다: {exc}", phase="system")
+    except subprocess.TimeoutExpired:
+        return TestRun(125, stderr="채점 컨테이너 준비 또는 실행이 비정상적으로 오래 걸렸습니다.", phase="system")
+    except OutputLimitExceeded:
+        return TestRun(1, stderr="출력 제한을 초과했습니다.", phase="output")
+
+    stdout = decode_output(completed.stdout)
+    stderr = decode_output(completed.stderr)
+    if "__OJ_METRICS__" not in stderr:
+        if completed.returncode == 137:
+            return TestRun(137, oom_killed=True)
+        return TestRun(completed.returncode, stderr=stderr or "채점 컨테이너 실행 오류입니다.", phase="system")
+    stderr, runtime_ms, memory_kb, timed_out, oom_killed = _split_metrics(stderr)
+    rc = completed.returncode
+    oom_killed = _looks_like_memory_limit_exceeded(rc, stderr, memory_kb, memory_limit, oom_killed)
+    return TestRun(rc, stdout, stderr, runtime_ms, memory_kb, timed_out or rc == 124, oom_killed)
+
+
+def _source_argument(code: str) -> str:
+    return base64.b64encode(code.encode("utf-8")).decode("ascii")
+
+
+@contextmanager
+def _docker_submission(language: str, code: str, time_limit: int, memory_limit: int):
+    ok, detail = _docker_available()
+    if not ok:
+        raise JudgePreparationError("SE", detail)
+    if language == "python":
+        yield partial(_run_test, language, code, time_limit=time_limit, memory_limit=memory_limit)
+        return
+
+    volume = "oj-build-" + uuid.uuid4().hex
+    source, compiler = COMPILE_COMMANDS[language]
+    options = [
+        "--mount", f"type=volume,src={volume},dst={ARTIFACT_DIRECTORY},volume-nocopy",
+        "--workdir", "/tmp",
+        "-e", f"OJ_CODE_B64={_source_argument(code)}",
+    ]
+    try:
+        try:
+            compiled = _run_docker(
+                SUPPORTED_LANGUAGES[language]["image"], memory_limit, options,
+                ["sh", "-c", DOCKER_COMPILE_COMMAND, "judge", source, *compiler],
+                b"", COMPILE_TIMEOUT_SECONDS,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise JudgePreparationError("SE", "컴파일 컨테이너가 응답하지 않았습니다.") from exc
+        except OutputLimitExceeded as exc:
+            raise JudgePreparationError("CE", "컴파일 출력 제한을 초과했습니다.") from exc
+        except OSError as exc:
+            raise JudgePreparationError("SE", f"컴파일 컨테이너를 실행할 수 없습니다: {exc}") from exc
+        if compiled.returncode:
+            detail = decode_output(compiled.stderr).strip()
+            if compiled.returncode == 102:
+                raise JudgePreparationError("CE", "컴파일 시간 제한을 초과했습니다.")
+            if compiled.returncode == 101:
+                raise JudgePreparationError("CE", f"컴파일 에러가 발생했습니다.\n{detail}")
+            raise JudgePreparationError("SE", detail or "컴파일 컨테이너 실행 오류입니다.")
+        yield partial(_run_test, language, "", time_limit=time_limit, memory_limit=memory_limit, volume=volume)
+    finally:
+        try:
+            subprocess.run(["docker", "volume", "rm", volume], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
 
 
 def judge_code(problem_id: int, code: str, language: str, time_limit: int, memory_limit: int) -> tuple[str, str, int, int]:
     language = normalize_language(language)
     if language not in SUPPORTED_LANGUAGES:
         return "SE", f"지원하지 않는 언어입니다: {language}", 0, 0
-    ok, docker_error = _docker_available()
-    if not ok:
-        return "SE", docker_error, 0, 0
     problem_path = Path("problems") / str(problem_id) / "tests"
     if not problem_path.exists():
         return "SE", "테스트 케이스 폴더를 찾을 수 없습니다.", 0, 0
-    input_files = sorted(problem_path.glob("*.in"), key=lambda p: int(p.stem) if p.stem.isdigit() else p.stem)
-    output_files = sorted(problem_path.glob("*.out"), key=lambda p: int(p.stem) if p.stem.isdigit() else p.stem)
+    input_files = sorted(problem_path.glob("*.in"), key=lambda p: (not p.stem.isdigit(), int(p.stem) if p.stem.isdigit() else p.stem))
     if not input_files:
         return "SE", "테스트 케이스가 없습니다.", 0, 0
     input_stems = {path.stem for path in input_files}
-    output_stems = {path.stem for path in output_files}
+    output_stems = {path.stem for path in problem_path.glob("*.out")}
     orphan_outputs = sorted(output_stems - input_stems)
     if orphan_outputs:
         return "SE", "입력 파일 없이 출력 파일만 존재합니다: " + ", ".join(f"{name}.out" for name in orphan_outputs[:10]), 0, 0
+    missing = [path.name for path in input_files if path.stem not in output_stems]
+    if missing:
+        return "SE", f"{missing[0]}에 대응하는 출력 파일이 없습니다.", 0, 0
+
+    backend = os.getenv("OJ_JUDGE_BACKEND", "docker")
+    if backend == "docker":
+        prepare = _docker_submission(language, code, time_limit, memory_limit)
+    elif backend == "isolate":
+        from app.judge_isolate import isolate_submission
+
+        prepare = isolate_submission(
+            language, code, time_limit, memory_limit, COMPILE_COMMANDS.get(language),
+            COMPILE_TIMEOUT_SECONDS, ARTIFACT_DIRECTORY,
+        )
+    else:
+        return "SE", "지원하지 않는 채점 백엔드입니다.", 0, 0
+
+    try:
+        with prepare as run:
+            return _judge_tests(input_files, run, time_limit)
+    except JudgePreparationError as exc:
+        return exc.result, str(exc), 0, 0
+
+
+def _judge_tests(input_files, run, time_limit: int) -> tuple[str, str, int, int]:
     total_runtime_ms = 0
     peak_memory_kb = 0
     for index, input_path in enumerate(input_files, start=1):
-        output_path = input_path.with_suffix(".out")
-        if not output_path.exists():
-            return "SE", f"{input_path.name}에 대응하는 출력 파일이 없습니다.", total_runtime_ms, peak_memory_kb
         input_data = input_path.read_text(encoding="utf-8")
-        expected_output = output_path.read_text(encoding="utf-8")
-        rc, stdout_text, stderr_text, runtime_ms, memory_kb, timed_out, oom_killed, phase = _run_test(language, code, input_data, time_limit, memory_limit)
+        expected_output = input_path.with_suffix(".out").read_text(encoding="utf-8")
+        rc, stdout_text, stderr_text, runtime_ms, memory_kb, timed_out, oom_killed, phase = run(input_data)
         total_runtime_ms += runtime_ms
         peak_memory_kb = max(peak_memory_kb, memory_kb)
         if phase == "system":
             return "SE", stderr_text.strip() or "채점 시스템 오류가 발생했습니다.", total_runtime_ms, peak_memory_kb
-        if phase == "compile":
-            return "CE", f"컴파일 에러가 발생했습니다.\n{stderr_text}", total_runtime_ms, peak_memory_kb
         if phase == "output":
             return "RE", stderr_text, total_runtime_ms, peak_memory_kb
-        if _looks_like_memory_limit_exceeded(rc, stderr_text, memory_kb, memory_limit, oom_killed):
+        if oom_killed:
             return "MLE", f"{index}번 테스트에서 메모리 초과가 발생했습니다.", total_runtime_ms, peak_memory_kb
-        if timed_out or rc == 124 or runtime_ms > int(float(time_limit) * 1000):
+        if timed_out or runtime_ms > int(float(time_limit) * 1000):
             return "TLE", f"{index}번 테스트에서 시간 초과가 발생했습니다.", total_runtime_ms, peak_memory_kb
         if rc != 0:
             error = stderr_text.strip() or f"return code: {rc}"
