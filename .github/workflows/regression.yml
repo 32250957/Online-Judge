@@ -7,8 +7,8 @@ permissions:
   contents: read
 jobs:
   regression:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:16-alpine
@@ -37,6 +37,34 @@ jobs:
       - run: python -m pytest -q
       - name: Check live design scheduling
         run: node --test tests/site_appearance_browser.test.cjs
+      - name: Install host Isolate
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-13 g++-13 openjdk-17-jdk-headless libcap-dev libseccomp-dev libsystemd-dev
+          git init "$RUNNER_TEMP/isolate"
+          git -C "$RUNNER_TEMP/isolate" fetch --depth 1 https://github.com/ioi/isolate.git 8f185bb37f3f23e29b33b0c7727c91c13429abe3
+          git -C "$RUNNER_TEMP/isolate" checkout --detach FETCH_HEAD
+          make -C "$RUNNER_TEMP/isolate" -j2 isolate isolate-cg-keeper
+          sudo make -C "$RUNNER_TEMP/isolate" install
+          sudo sed -i '/^subid_user = /d' /usr/local/etc/isolate
+          printf 'first_uid = 60000\nfirst_gid = 60000\nnum_boxes = 100\n' | sudo tee -a /usr/local/etc/isolate
+          sudo mount -t tmpfs -o size=1G,nosuid,nodev tmpfs /var/local/lib/isolate
+          sudo systemctl daemon-reload
+          sudo systemctl start isolate.service
+          echo "OJ_ISOLATE_LOCK_DIR=$RUNNER_TEMP/oj-isolate-locks" >> "$GITHUB_ENV"
+      - name: Check host Isolate judge
+        env:
+          OJ_TEST_DOCKER: '0'
+          OJ_TEST_ISOLATE: '1'
+        run: python -m pytest -q tests/test_judge_regressions.py
+      - name: Compare Docker and Isolate
+        run: python -m tools.benchmark_judge | tee "$GITHUB_STEP_SUMMARY" judge-benchmark.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: judge-benchmark
+          path: judge-benchmark.md
       - name: Check that judge containers were removed
         if: always()
-        run: test -z "$(docker ps -aq --filter name=oj-run-)"
+        run: |
+          test -z "$(docker ps -aq --filter name=oj-run-)"
+          test -z "$(docker volume ls -q --filter name=oj-build-)"
