@@ -6,7 +6,7 @@ from pathlib import Path
 
 from app.database import SessionLocal, engine
 from app.models import User, Problem
-from app.schema import ensure_postgresql_schema
+from app.schema import ensure_postgresql_schema, repair_serial_sequences
 from app.security import hash_password
 
 ensure_postgresql_schema(engine)
@@ -31,7 +31,9 @@ try:
             print(f"Bootstrap admin account created: {bootstrap_username} (password change required)")
 
     problems_path = Path("problems")
-    if problems_path.exists():
+    # meta.json omits visibility and contest flags. Only seed a fresh local install.
+    if (not os.getenv("OJ_DATA_ROOT") and problems_path.is_dir()
+            and db.query(Problem.id).first() is None):
         for problem_dir in problems_path.iterdir():
             meta_file = problem_dir / "meta.json"
             if not meta_file.exists():
@@ -49,18 +51,8 @@ try:
                     allowed_languages=meta.get("allowed_languages", "python,c,cpp,java"),
                 )
                 db.add(problem)
-            else:
-                problem.title = meta["title"]
-                problem.description = meta["description"]
-                problem.input_description = meta["input_description"]
-                problem.output_description = meta["output_description"]
-                problem.time_limit = meta["time_limit"]
-                problem.memory_limit = meta["memory_limit"]
-                problem.allowed_languages = meta.get("allowed_languages", problem.allowed_languages or "python,c,cpp,java")
-                if problem.is_public is None:
-                    problem.is_public = True
-                if problem.is_judge_ready is None:
-                    problem.is_judge_ready = True
+        db.flush()
+        repair_serial_sequences(db.connection())
 
     db.commit()
 finally:

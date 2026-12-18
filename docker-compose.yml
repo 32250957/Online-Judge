@@ -1,3 +1,24 @@
+x-problems: &problems
+  type: bind
+  source: ${OJ_DATA_ROOT:-.}/problems
+  target: /app/problems
+  bind:
+    create_host_path: ${OJ_CREATE_HOST_PATH:-true}
+
+x-uploads: &uploads
+  type: bind
+  source: ${OJ_DATA_ROOT:-.}/uploads
+  target: /app/uploads
+  bind:
+    create_host_path: ${OJ_CREATE_HOST_PATH:-true}
+
+x-backups: &backups
+  type: bind
+  source: ${OJ_DATA_ROOT:-.}/backups
+  target: /app/backups
+  bind:
+    create_host_path: ${OJ_CREATE_HOST_PATH:-true}
+
 services:
   db:
     image: postgres:16-alpine
@@ -26,10 +47,11 @@ services:
     environment:
       DB_HOST: db
       DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      OJ_DATA_ROOT: ${OJ_DATA_ROOT:-}
       OJ_BOOTSTRAP_ADMIN_USERNAME: ${OJ_BOOTSTRAP_ADMIN_USERNAME:-}
       OJ_BOOTSTRAP_ADMIN_PASSWORD: ${OJ_BOOTSTRAP_ADMIN_PASSWORD:-}
     volumes:
-      - ./problems:/app/problems
+      - *problems
     command: python init_db.py
 
   web:
@@ -51,10 +73,10 @@ services:
     ports:
       - "80:8000"
     volumes:
-      - ./problems:/app/problems
-      - ./uploads:/app/uploads
+      - *problems
+      - *uploads
       - ./judge_work:/tmp/oj_judge_work
-      - ./backups:/app/backups
+      - *backups
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
 
   judge-images:
@@ -85,8 +107,8 @@ services:
       OJ_WORKER_JOB_TYPES: judge
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - ./problems:/app/problems
-      - ./uploads:/app/uploads
+      - *problems
+      - *uploads
       - ./judge_work:/tmp/oj_judge_work
     command: python worker.py
 
@@ -107,8 +129,8 @@ services:
       OJ_WORKER_JOB_TYPES: judge
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - ./problems:/app/problems
-      - ./uploads:/app/uploads
+      - *problems
+      - *uploads
       - ./judge_work:/tmp/oj_judge_work
     command: python worker.py
 
@@ -129,8 +151,8 @@ services:
       OJ_WORKER_JOB_TYPES: judge
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - ./problems:/app/problems
-      - ./uploads:/app/uploads
+      - *problems
+      - *uploads
       - ./judge_work:/tmp/oj_judge_work
     command: python worker.py
 
@@ -151,8 +173,8 @@ services:
       OJ_WORKER_JOB_TYPES: rejudge
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - ./problems:/app/problems
-      - ./uploads:/app/uploads
+      - *problems
+      - *uploads
       - ./judge_work:/tmp/oj_judge_work
     command: python worker.py
 
