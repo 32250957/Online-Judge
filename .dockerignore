@@ -4,3 +4,13 @@ __pycache__/
 .env
 .venv/
 venv/
+.git
+.env.*
+.oj-env-*
+.pytest_cache
+problems
+uploads
+backups
+judge_work
+*.dump
+*.sql.gz

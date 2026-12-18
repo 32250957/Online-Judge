@@ -1,0 +1,17 @@
+# Local secrets and mutable deployment data (tracked seed files stay tracked)
+.env
+.env.*
+!.env.example
+/.oj-env-*
+/problems/
+/uploads/
+/backups/
+/judge_work/
+*.dump
+*.db
+*.sql.gz
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/

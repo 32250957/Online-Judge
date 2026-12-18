@@ -14,3 +14,10 @@
 ## 채점 워커
 
 기본 Docker 워커와 Linux Isolate 워커의 구성 및 성능 비교 방법은 [채점 실행 방식](docs/judge-backends.md)을 참고한다.
+
+## 운영 서버 업데이트와 백업
+
+기존 VM은 먼저 `python3 tools/oj_ops.py check`로 실행 중인 컨테이너와 문제 데이터를
+확인한다. [운영 가이드](docs/operations.md)에서 최초 분리, 백업, 업데이트, 복구 절차를 확인한다.
+`separate`, `backup`, `deploy`에는 서비스 중단 시간이 있다. 기존 문제 DB에 대해서는
+`init_db.py`가 더 이상 로컬 meta.json을 자동으로 덮어쓰거나 추가하지 않는다.
