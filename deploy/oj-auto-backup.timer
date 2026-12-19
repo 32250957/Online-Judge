@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Online Judge backup at 04:00 Korea time
+
+[Timer]
+OnCalendar=*-*-* 04:00:00 Asia/Seoul
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

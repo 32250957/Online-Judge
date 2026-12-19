@@ -5,7 +5,10 @@
 <section class="home-hero-main">
     <div class="interactive-card home-hero-card">
         <div class="home-default-intro">
-        <div class="home-system-pill"><span class="pulse-dot"></span> 채점 시스템 정상 · 워커 4개 활성</div>
+        <div class="home-system-pill{% if not queue_status.healthy %} worker-offline{% endif %}" data-worker-status>
+            <span class="pulse-dot"></span>
+            <span data-worker-label>{% if queue_status.healthy %}채점 워커 {{ queue_status.active_workers }}개 활성{% else %}채점 워커 응답 없음{% endif %}</span>
+        </div>
         <h2 class="home-slogan">THINK.<br>SOLVE.<br><span>GROW.</span></h2>
         <p class="home-copy">문제를 풀고, 대회를 운영하고, 성장 기록을 확인하는 교육용 온라인 저지입니다.</p>
         </div>
@@ -26,12 +29,12 @@
             <button class="flow-node" type="button">
                 <div class="flow-cube flow-cube-worker"></div>
                 <span>Worker</span>
-                <b>4/4</b>
-                <small>일반 3 · 재채점 1</small>
+                <b data-worker-count>{{ queue_status.active_workers }}개</b>
+                <small>최근 2분 내 응답</small>
             </button>
             <span data-normal-count hidden>실행 {{ queue_status.normal.running }} · 대기 {{ queue_status.normal.queued }}</span>
             <span data-rejudge-count hidden>실행 {{ queue_status.rejudge.running }} · 대기 {{ queue_status.rejudge.queued }}</span>
-            <span data-queue-health hidden>정상</span>
+            <span data-queue-health hidden>{{ "정상" if queue_status.healthy else "확인 필요" }}</span>
             <span data-normal-bar hidden></span>
             <span data-rejudge-bar hidden></span>
             <span data-waiting-bar hidden></span>
@@ -52,8 +55,8 @@
             </div>
             <div class="interactive-card home-stat-card">
                 <div class="home-glass-icon home-icon-violet"><svg class="home-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/><path d="M8 7h.01M8 17h.01"/></svg></div>
-                <span>채점 워커</span>
-                <b>4/4</b>
+                <span>활성 워커</span>
+                <b data-worker-count>{{ queue_status.active_workers }}개</b>
             </div>
             <div class="interactive-card home-stat-card">
                 <div class="home-glass-icon home-icon-yellow"><svg class="home-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>

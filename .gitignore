@@ -17,6 +17,8 @@ __pycache__/
 .pytest_cache/
 # Private migration and worker enrollment artifacts
 worker-join*.json
+backup.env
+oj-backup*.zip
 online_judge_backup*.zip
 *.key
 *.pem

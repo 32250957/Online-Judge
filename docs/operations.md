@@ -105,3 +105,71 @@ DB 변경을 동반한 경우에는 별도 복구 환경에서 백업과 호환�
 확인하고 만료 전 또는 사설 IP 변경 시 재발급한다. 두 서버를 멈추고 /etc/oj를 비공개 백업한 뒤
 웹의 api.env, api.crt, api.key, worker-join.json을 별도 보호 디렉터리로 옮긴다. 웹 설치를 다시 실행하고
 새 등록 파일로 워커를 다시 등록한다. 인증서 검증을 끄지 않는다.
+
+## 5. 운영 중인 웹 VM에 백업과 워커 표시 패치 적용
+
+서버 분리 버전(1fd1a6c 또는 c525e3f)에서 이 패치로 올릴 때만 사용하는 절차다.
+현재 설치된 웹과 API가 정상이고 큐가 비었을 때, 새 제출과 파일 수정이 없는 시간에 진행한다.
+웹 VM에서 검증한 이 패치의 커밋을 체크아웃한 다음 저장소 루트에서 실행한다.
+
+```bash
+sudo bash deploy/update-web-ops.sh --enable-daily
+```
+
+이 명령은 기존 코드와 유닛을 /root/oj-ops-rollback-* 아래에 보관하고 변경된 파일만 교체한다.
+웹 프로세스만 한 번 재시작한다. 로그인 페이지가 응답하지 않으면 이전 코드로 복귀한다.
+PostgreSQL, API, 채점 워커, HTTPS 설정과 사용자 데이터는 재설치하지 않는다.
+기존 관리자 ZIP 가져오기를 반복하지 않는다. 두 역할의 설정이 모두 남은 VM에서는 중단한다.
+웹 적용 후 첫 백업이 실패하면 새 코드가 유지되며 타이머를 새로 켜지 않는다.
+예약 없이 웹만 갱신하려면 --enable-daily를 생략한다.
+
+### 자동 백업
+
+일반 설치는 타이머를 등록만 한다. 다음 명령으로 첫 백업을 확인한 뒤 예약할 수 있다.
+
+```bash
+sudo systemctl start oj-auto-backup.service &&
+sudo systemctl enable --now oj-auto-backup.timer
+sudo systemctl list-timers --all oj-auto-backup.timer
+sudo journalctl -u oj-auto-backup.service -n 30 --no-pager
+```
+
+- 매일 한국 시각 04시에 실행한다. 꺼져 있는 동안 누락된 일정은 부팅 후 실행할 수 있다.
+  실패하면 5분 간격으로 재시도하며 1시간에 최대 세 번 시작한다.
+  예약 중지는 `sudo systemctl disable --now oj-auto-backup.timer`로 한다.
+- 자동 작업은 웹과 API를 정지하지 않는다. DB 덤프 전후와 복사본의 파일 목록 및 SHA-256을
+  대조한다. 변경을 발견하면 실패로 처리하고 미완성 폴더를 정리한다. DB와 파일 시스템을 묶는
+  원자적 스냅샷은 아니므로 대규모 문제 수정과 이전 시에는 기존 `sudo oj backup`을 사용한다.
+- /var/lib/oj/web/backups/automatic 아래 검증된 자동 백업 7개를 유지한다. 수동 백업,
+  관리자 ZIP, 비표준 디렉터리 및 검증에 실패한 사본은 만료 대상에서 제외한다.
+  `sudo oj verify /var/lib/oj/web/backups/automatic/폴더명`으로 확인하고 4절처럼 별도 DB에 복원한다.
+- 백업 성공 후 제출과 연결되지 않은 7일 초과 heartbeat만 정리한다. 관리자 ZIP에는 heartbeat를
+  담지 않으며 과거 ZIP을 가져올 때도 이 이벤트만 건너뛴다. 채점 결과와 감사 기록은 유지한다.
+- 선택 설정 파일 /etc/oj/backup.env는 root 소유, 권한 600으로 관리한다.
+  OJ_BACKUP_KEEP는 1 이상, OJ_HEARTBEAT_DAYS는 0 이상이며 0이면 로그 정리를 끈다.
+  설정 파일은 systemd 서비스에서 읽는다. 수동으로 같은 설정을 적용하려면
+  `sudo systemctl start oj-auto-backup.service`를 사용한다.
+- 첫 백업 후 웹 VM과 채점 VM 양쪽의 홈에 남아 있는 worker-join.json 전송 사본만 정리한다.
+  /etc/oj/worker-join.json 원본은 보관한다. 외부 보관본의 복원 검증 전에는 이전 원본을 삭제하지 않는다.
+
+### 선택 사항 — 비공개 Google Cloud Storage 사본
+
+로컬 백업은 VM 디스크 손실에 대비할 수 없다. 외부 업로드는 기본적으로 꺼져 있다.
+비공개 전용 버킷을 만들고 공개 액세스를 차단한다. 버킷 수명 주기와 비용은 별도로 설정한다.
+웹 VM에만 전용 서비스 계정과 적절한 API 범위(예: cloud-platform)를 설정하고 해당 버킷에서만
+roles/storage.objectCreator를 부여한다. 기존에 서비스 계정 없이 생성한 VM은 이 작업이 필요하다.
+복구 시에는 별도의 읽기 권한을 사용한다. 개인 키 파일은 저장소나 VM에 복사하지 않는다.
+
+```bash
+sudo /opt/oj/venv/bin/pip install 'google-cloud-storage>=3,<4' google-crc32c
+sudoedit /etc/oj/backup.env
+sudo chmod 600 /etc/oj/backup.env
+sudo systemctl start oj-auto-backup.service
+sudo journalctl -u oj-auto-backup.service -n 30 --no-pager
+```
+
+설정 파일에 OJ_BACKUP_BUCKET=버킷이름 한 줄을 넣는다. gs:// 접두사는 생략한다.
+웹 VM의 기본 인증으로 oj/폴더명.tar를 새 객체로만 업로드한다. 덤프, 문제, 업로드, manifest만
+포함한다. /etc/oj 설정은 별도로 보호한다. 전송 오류 시 로컬 백업을 남기고 기존 사본과 로그의
+정리를 생략한다. 실패가 계속되면 디스크 사용량과 권한을 점검한다. 저장소에서 내려받은 tar는
+비어 있는 전용 폴더에 일반 사용자로 풀고 manifest 검증 후 별도 DB에 복원한다.
