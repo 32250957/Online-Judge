@@ -20,7 +20,7 @@
     <form method="post" action="/admin/judge-queue/requeue-failed" class="inline-actions">
         <button type="submit">실패한 채점 작업 다시 대기열에 넣기</button>
     </form>
-    <p class="hint">멈춤 복구는 10분 이상 JUDGING 상태인 제출을 대상으로 합니다. 실패 작업 재등록은 제출별 최신 FAILED job만 다시 채점 큐에 넣습니다.</p>
+    <p class="hint">워커가 2분 동안 갱신하지 않은 작업을 복구합니다. 실패 작업 재등록은 제출별 최신 FAILED job만 다시 채점 큐에 넣습니다.</p>
     <p class="hint">FAILED 필터와 큐 실패 숫자는 과거 실패 기록이 아니라, 아직 새 채점으로 해결되지 않은 현재 실패 작업 기준입니다.</p>
 </section>
 <section class="box">

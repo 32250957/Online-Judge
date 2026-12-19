@@ -11,13 +11,15 @@
 한국 시간 기준 예약 시작, 자동 종료, 무기한 적용, 라이트·다크 색상 및 움직임 설정을 지원합니다.
 설정 방법과 업데이트 안내는 [이벤트 디자인 가이드](docs/site-appearance.md)를 참고하세요.
 
-## 채점 워커
+## 배포
 
-기본 Docker 워커와 Linux Isolate 워커의 구성 및 성능 비교 방법은 [채점 실행 방식](docs/judge-backends.md)을 참고한다.
+Ubuntu 24.04에서 웹 VM과 채점 VM을 별도로 운영합니다. 웹 VM은 PostgreSQL 16,
+FastAPI와 내부 HTTPS API를 실행합니다. 원격 워커는 Isolate와 cgroup v2로 제출을
+실행하며 DB 접속 정보와 공유 파일 시스템이 필요하지 않습니다.
 
-## 운영 서버 업데이트와 백업
+- [두 VM 설치, 기존 관리자 ZIP 이전, 백업과 복구](docs/operations.md)
+- [채점 API, 작업 만료와 워커 설정](docs/judge-backends.md)
+- [운영 보안](SECURITY.md)
 
-기존 VM은 먼저 `python3 tools/oj_ops.py check`로 실행 중인 컨테이너와 문제 데이터를
-확인한다. [운영 가이드](docs/operations.md)에서 최초 분리, 백업, 업데이트, 복구 절차를 확인한다.
-`separate`, `backup`, `deploy`에는 서비스 중단 시간이 있다. 기존 문제 DB에 대해서는
-`init_db.py`가 더 이상 로컬 meta.json을 자동으로 덮어쓰거나 추가하지 않는다.
+기존 단일 서버는 이전이 끝날 때까지 `c6cf68d`로 보관합니다. 새 설치 스크립트는
+별도의 새 VM에서 실행합니다. 운영 데이터는 저장소 밖의 `/var/lib/oj/web`에 둡니다.

@@ -113,3 +113,39 @@ def test_remote_worker(api, db, monkeypatch):
         monkeypatch.setattr(worker, "judge_cases", lambda **kw: ("AC", "ok", 5, 6))
     assert worker.judge_one(TestTransport(), ["judge"])
     assert db.query(Submission).one().result == "AC"
+
+
+def test_heartbeat_renews_only_the_current_attempt(api, db):
+    job = claim(api)
+    db.query(JudgeJob).update({"lease_until": queue.now() + timedelta(seconds=15)})
+    db.commit()
+    identity = dict(worker="w", job_id=job["job_id"], lease=job["lease"])
+    assert api.post("/v1/heartbeat", json={**identity, "worker": "other"}).status_code == 409
+    assert api.post("/v1/heartbeat", json=identity).is_success
+    assert db.query(JudgeJob).one().lease_until > queue.now() + timedelta(seconds=90)
+    db.query(JudgeJob).update({"lease_until": queue.now() - timedelta(seconds=1)})
+    db.commit()
+    new = claim(api)
+    assert new["job_id"] == job["job_id"]
+    assert new["lease"] != job["lease"]
+    assert api.post("/v1/heartbeat", json=identity).status_code == 409
+    assert api.post("/v1/result", json=result(job)).status_code == 409
+    assert api.post("/v1/result", json=result(new)).is_success
+
+
+def test_worker_requires_https(monkeypatch):
+    monkeypatch.setenv("OJ_JUDGE_API_URL", "http://localhost:9443")
+    with pytest.raises(ValueError, match="HTTPS"):
+        worker.Client()
+
+
+def test_dispatch_rejects_oversize_or_linked_tests(api, db, monkeypatch):
+    from app import cases
+    monkeypatch.setattr(cases, "MAX_TEST_BYTES", 4)
+    with pytest.raises(ValueError, match="32 MiB"):
+        cases.read_cases(db.query(Problem).one().id)
+    path = next(Path("problems").glob("*/tests/1.in"))
+    path.unlink()
+    path.symlink_to("1.out")
+    assert claim(api) is None
+    assert db.query(Submission).one().result == "SE"

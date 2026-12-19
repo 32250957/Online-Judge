@@ -196,7 +196,7 @@ def repair_serial_sequences(conn) -> None:
 def ensure_postgresql_schema(engine: Engine) -> None:
     """Create and patch the PostgreSQL schema used by the judge.
 
-    The project intentionally uses PostgreSQL only.  This helper keeps older
+    The project intentionally uses PostgreSQL only. This helper keeps
     existing databases usable when columns were added during development.
     """
     Base.metadata.create_all(bind=engine)

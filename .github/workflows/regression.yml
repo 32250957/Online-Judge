@@ -51,6 +51,12 @@ jobs:
           test "$result" = AC
           sudo systemctl stop oj-judge
           sudo oj backup
+          snapshot=$(sudo find /var/lib/oj/web/backups -maxdepth 1 -type d -name '*Z-*' -print -quit)
+          sudo oj verify "$snapshot"
+          sudo -u postgres createdb -O ojweb oj_restore_test
+          sudo -u ojweb pg_restore --exit-on-error -d oj_restore_test "$snapshot/database.dump"
+          restored=$(sudo -u ojweb psql -At -d oj_restore_test -c 'SELECT result FROM submissions WHERE id=1')
+          test "$restored" = AC
           sudo oj check
           sudo systemctl is-active oj-web oj-api
           sudo oj stop

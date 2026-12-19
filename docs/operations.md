@@ -1,100 +1,107 @@
-# 단일 VM 운영 가이드
+# Ubuntu 24.04 VM 두 대로 이전하기
 
-Ubuntu, Python 3.10 이상, Docker Compose v2, 기본 PostgreSQL과 일반 워커 3개 및 재채점 워커 1개를 쓰는 구성용이다.
-저장소 소유자 계정으로 저장소 루트에서 실행한다. Docker 소켓에 접근할 수 없으면 도구가 Docker 명령에만 sudo를 사용한다.
-다른 VM의 워커, 별도 관리 프로그램, 예약 작업이 데이터를 쓴다면 먼저 해당 작업을 중지한다.
+배포 대상은 새 x86-64 Ubuntu 24.04 LTS VM 두 대다. 웹 VM은 PostgreSQL 16과 웹·채점 API를 실행하고
+채점 VM은 Isolate와 워커 한 개를 실행한다. 두 역할을 동일 운영 VM에 설치하지 않는다.
+기존 AWS VM의 체크아웃과 디스크는 복구용으로 유지한다. 그 서버에서 이 버전을 pull하지 않는다.
 
-## 어떤 파일을 관리하는가
+## 1. 접속 경로와 데이터 준비
 
-- PostgreSQL의 기존 명명된 볼륨을 유지한다. 계정, 제출, 문제 설정 등은 DB에 있다.
-- 최초 분리 후 저장소가 ~/Online-Judge라면 ~/Online-Judge-ops/live 아래의 problems, uploads, backups를 사용한다.
-  관리자 화면에서 만든 기존 ZIP도 복사한다. judge_work는 임시 영역이다.
-- .env는 저장소 루트에 남고 분리 시 OJ_DATA_ROOT의 절대 경로와 OJ_CREATE_HOST_PATH=false가 추가된다.
-  운영 디렉터리가 없을 때 빈 폴더로 자동 대체하지 않는다. 저장소 이름, Compose 프로젝트, 경로를 임의로 변경하지 않는다.
-- 기존 폴더는 삭제하지 않는다. 분리 이후 그 안의 데이터는 과거 사본이다.
-  .gitignore는 새 파일의 실수로 인한 커밋을 줄인다. 기존 Git 추적 파일과 공개 이력은 남는다.
-  공개된 적 있는 테스트는 비밀 테스트로 간주하지 않는다.
-- init_db.py는 외부 경로가 없는 최초 빈 문제 DB에만 예제 문제를 등록한다. 운영 중 문제 추가는 관리자 화면을 사용한다.
+- 같은 VPC에 두 VM을 만들고 웹 VM의 사설 IPv4를 고정한다. 예시 주소는 웹 10.10.0.10, 채점 10.10.0.11이다.
+- 웹 VM의 9443/tcp는 채점 VM에서만 접근하도록 허용한다. VPC 기본 내부 전체 허용 규칙도 함께 점검한다.
+  5432와 8000은 외부에 개방하지 않는다. 공개 웹은 도메인 설정 시점에 80과 443만 허용한다.
+- 채점 VM은 관리용 SSH를 제외한 수신 포트를 열 필요가 없다. 두 VM 모두 설치 시 패키지 저장소와
+  GitHub에 접속할 수 있어야 한다. 서비스 계정에는 불필요한 클라우드 권한을 부여하지 않는다.
+- 기존 관리자 화면에서 내려받은 전체 ZIP을 웹 VM에 비공개로 전송한다. 기존 VM의 명령줄 백업 폴더와
+  형식이 다르다. 이전 .env, 공개 저장소의 예제 문제, DB 덤프 폴더를 ZIP 대신 사용하지 않는다.
+  최종 백업 이후 원본에 새 제출이 들어갔다면 먼저 쓰기를 멈추고 최신 ZIP을 다시 확보한다.
 
-## 최초 전환
+두 VM에서 같은 버전을 받는다. 첫 VM에서 출력된 Git 커밋을 두 번째 VM에서도 확인한다.
 
-이 패치를 받기 전 관리자 화면에서 전체 백업을 내려받고 .env도 별도 안전한 위치에 보관한다.
-기존 저장소에서 변경 파일을 먼저 검토한다. 운영 경로에 변경이 있으면 병합 전에 중지하고 차이를 보존한다.
-git clean, 강제 초기화, DB 볼륨 삭제, git add . 사용을 피한다.
-
-```sh
-git status --short --branch
-git fetch origin main
-git diff --name-status HEAD FETCH_HEAD -- problems uploads backups .env
+```bash
+sudo apt-get update && sudo apt-get install -y git
+git clone https://github.com/32250957/Online-Judge.git
+cd Online-Judge
+git rev-parse HEAD
 ```
 
-변경 대상에 운영 파일이 없고 로컬 코드 변경이 없다면 검토한 버전으로 fast-forward한다.
-그 다음 아래 읽기 전용 점검을 실행한다.
+## 2. 웹 VM 설치와 기존 관리자 ZIP 복원
 
-```sh
-python3 tools/oj_ops.py check
+아래 예시의 사설 IP, 도메인, ZIP 경로를 실제 값으로 바꾼다. 도메인이 아직 없다면 설치 명령의 마지막
+도메인 인자를 빼고 시작할 수 있다. 이 경우 공개 프록시는 설정되지 않는다.
+
+```bash
+sudo bash deploy/install.sh web 10.10.0.10 oj.example.org
+sudo oj import "$HOME/online_judge_backup.zip"
+sudo oj check
+sudo oj start
+curl -fsS http://127.0.0.1:8000/login >/dev/null
 ```
 
-DB와 5개 서비스가 작동해야 한다. 파일만 있는 문제, DB만 있는 문제, 채점 가능한 문제의 입출력 쌍 누락을 살펴본다.
-점검 결과가 예상과 다르면 관리자 진단 화면에서도 확인한다. 디스크에 DB 덤프, 문제와 업로드 두 벌, 기존 관리자 백업 한 벌,
-이미지 빌드에 필요한 여유 공간을 확보한다. 원본 파일은 현재 계정이 읽을 수 있어야 한다.
+- 설치 스크립트는 ojweb OS 계정과 로컬 DB 역할, ojdb, Python 가상환경, systemd 서비스,
+  임의 세션 키 및 사설 API 인증서를 준비한다. 웹과 API는 가져오기가 끝난 후에 시작한다.
+- 데이터는 /var/lib/oj/web 아래에 저장하며 기존 사용자와 관리자 로그인 정보를 유지한다.
+  사용자·문제·제출 또는 운영 파일이 이미 있으면 가져오기를 거절한다. 한 번 성공했다면 반복하지 않는다.
+  오류가 발생하면 출력과 데이터를 확인하고 원본을 보관한다. 복원 후 점검 실패가 자동 롤백을 뜻하지는 않는다.
+- 설치 시 등록한 도메인으로 DNS를 전환하고 공개 TLS 인증서를 설치한다. 예를 들어 Certbot을 쓴다면
+  `sudo apt-get install -y python3-certbot-nginx` 후 `sudo certbot --nginx -d oj.example.org --redirect`를 실행한다.
+  인증서 발급 전에 도메인의 DNS 및 80/443 접근 경로를 확인한다. 기본 쿠키는 HTTPS 전용이다.
+  공개 인증서와 내부 API 인증서를 구분한다. 로그인은 공개 TLS 설정 이후에 시험한다.
 
-**점검 시간에만 실행한다.** 분리는 웹과 워커를 잠시 중지한다. 빌드는 중지 전에 진행한다.
+## 3. 채점 VM 등록
 
-```sh
-python3 tools/oj_ops.py separate
+웹 VM에서 다음 명령으로 등록 파일 한 개만 꺼낸다. 파일에는 사설 API 주소, 인증서와 작업용 토큰이 있다.
+개인 키, 세션 키, DB 주소, 전체 백업은 채점 VM에 보내지 않는다. 등록 파일의 내용을 터미널이나 채팅에
+출력하지 않는다. 전송에는 인증된 SSH 파일 전송 등을 이용한다.
+
+```bash
+sudo install -m 600 -o "$(id -un)" /etc/oj/worker-join.json "$HOME/worker-join.json"
 ```
 
-큐가 비어 있지 않거나 원본에 심볼릭 링크가 있거나 목적지가 이미 있으면 진행하지 않는다.
-웹을 닫고 큐를 다시 확인한 후 워커를 정지한다. DB 덤프와 파일 백업을 검증하고, 검증한 파일을 별도 경로에 복사한다.
-.env를 교체하고 init, db, judge-images를 재생성하지 않고 웹과 워커만 다시 띄운다.
-로그인 페이지 응답, 실제 마운트, DB 볼륨, 기존 문제 ID, 테스트 입출력 쌍을 확인한다.
-이후 관리자 페이지에서 문제·해설을 열고 정답 제출과 재채점으로 직접 확인한다.
+채점 VM으로 파일을 옮긴 후 해당 VM의 저장소 루트에서 실행한다.
 
-## 다음 업데이트
-
-변경 적용 전 백업과 업데이트는 각각 서비스 중단을 수반한다. 운영 경로가 분리된 후에만 deploy를 쓴다.
-새 버전의 DB 변경이나 채점 이미지 변경은 별도로 검토한다. deploy는 현재 체크아웃을 사용한다.
-
-```sh
-python3 tools/oj_ops.py backup
-git fetch origin main
-git diff --stat HEAD FETCH_HEAD
+```bash
+chmod 600 "$HOME/worker-join.json"
+sudo bash deploy/install.sh judge "$HOME/worker-join.json"
+sudo oj start
+sudo oj status
+sudo journalctl -u oj-judge -n 30 --no-pager
 ```
 
-검토가 끝나면 아래와 같이 실행한다.
+- 등록 후 두 VM의 홈과 중간 전송 위치에 남은 등록 파일 사본을 제거한다. 원본은 웹 VM의 /etc/oj에만 보관한다.
+- 설치 스크립트는 고정한 IOI Isolate 버전을 빌드하고 샌드박스 UID/GID 60000~60099를 예약한다.
+  다른 계정에 쓰이지 않는 전용 VM이 필요하다. 박스 저장 공간은 384 MiB tmpfs로 제한한다.
+- 웹에서 관리자 → 채점 워커의 최근 응답, 기존 문제 수와 공개 여부, 이미지·해설, 기존 제출을 확인한다.
+  네 언어로 정답과 오답을 제출하고 재채점, 채점 서버 중지 중 대기와 재시작 후 처리를 확인한다.
+  판정과 자료를 대조한 후에만 이전 서버 정리를 검토한다.
 
-```sh
-git merge --ff-only FETCH_HEAD && python3 tools/oj_ops.py deploy
-```
+## 4. 관리
 
-## 보관과 복구
+| 명령 | 용도 |
+| --- | --- |
+| sudo oj status | 현재 VM 서비스 상태 |
+| sudo oj start | 부팅 시 자동 시작 등록과 기동 |
+| sudo oj stop | 현재 VM 서비스 중지. 다음 부팅 시 자동 시작 설정은 유지 |
+| sudo oj restart | 현재 VM 서비스 재시작 |
+| sudo oj logs | 웹 또는 워커 로그. 내부 API는 sudo journalctl -u oj-api |
+| sudo oj check | 웹 VM에서 DB 구조, 문제 파일과 연결 상태 점검 |
+| sudo oj backup | 웹 VM에서 웹·API를 잠시 중지하고 DB 및 운영 파일 백업 후 원래 실행 중이던 서비스 재시작 |
+| sudo oj verify /var/lib/oj/web/backups/폴더명 | 체크섬과 파일 목록 확인 |
 
-backup, separate, deploy는 저장소 옆의 소유자 전용 -ops 디렉터리에 UTC 시각으로 시작하는 폴더를 만든다.
-manifest.json이 없거나 verify가 실패한 폴더는 사용하지 않는다. DB 덤프는 생성 시 pg_restore로 전체 스트림을 읽고
-verify는 SHA-256으로 파일을 대조한다. 해시만으로 복구 가능성을 보장할 수 없어 별도 DB에서 복구 연습이 필요하다.
-백업에는 .env와 개인정보, 제출 코드가 포함된다. 암호화된 외부 저장소에 복사하고, 저장 공간과 보존 기간은 별도 관리한다.
-기존 관리자 ZIP은 중첩 백업하지 않는다. VM 스냅샷과 외부 백업은 자동으로 만들지 않는다.
+백업은 큐가 비었을 때 진행한다. /var/lib/oj/web/backups 아래에 database.dump, problems, uploads,
+manifest.json이 생성된다. 공개 저장소에 올리지 말고 암호화한 외부 저장소에도 보관한다.
+/etc/oj 설정은 별도로 안전하게 백업한다. 새 덤프를 복원하는 연습은 별도 빈 PostgreSQL 16 DB에서
+`pg_restore --exit-on-error --no-owner -d 복구용DB database.dump`로 진행하고 같은 시점의 두 폴더를
+대조한다. 이 폴더는 관리자 ZIP 가져오기 명령의 입력이 아니다. 이전 버전의 SSH 백업은 원본
+`.env`를 포함하므로 관리자 ZIP과 마찬가지로 비공개로 보관한다.
 
-```sh
-# SNAP은 출력된 백업 폴더의 절대 경로로 설정한다.
-python3 tools/oj_ops.py verify "${SNAP:?}"
-# 아래는 운영 DB와 분리된 PostgreSQL 16 복구 연습 서버에서 oj 역할로 실행한다.
-createdb -U oj oj_restore_test &&
-pg_restore -U oj --exit-on-error -d oj_restore_test "$SNAP/database.dump"
-psql -U oj -d oj_restore_test -c 'SELECT count(*) FROM problems'
-```
+서비스 업데이트 시에는 제출을 일시 중지하고 큐가 빈 것을 확인한다. 채점 VM에서 먼저
+`sudo oj stop`, 웹 VM에서 `sudo oj backup`과 `sudo oj stop`을 실행한다. 두 체크아웃을 같은 검증된
+버전으로 갱신한 후 기존 설치 명령을 같은 인자로 다시 실행한다. 채점 VM은 웹 VM에서 보관한
+등록 파일을 다시 받아 사용한다. 기존 DB의 관리자 ZIP 가져오기는 생략한다. 웹을 먼저 시작한 후
+워커를 시작하고 판정을 확인한다. 업데이트 실패 시 두 서버의 프로그램 버전을 함께 되돌린다.
+DB 변경을 동반한 경우에는 별도 복구 환경에서 백업과 호환성을 확인한다.
 
-복구 연습용 별도 VM에서 새 데이터 디렉터리에 같은 시점의 problems와 uploads를 복사하고 backups를 만든다.
-백업 .env의 경로와 DB 접속 정보를 새 환경에 맞게 설정한다. 분리 전 백업이라면 외부 경로 설정 두 항목을 추가한다.
-복구한 DB를 연결하고 문제·해설·제출·권한 및 채점 결과를 확인한다. 운영 DB에 덤프를 바로 덮어쓰지 않는다.
-이 백업 폴더와 관리자 화면에서 복구할 수 있는 ZIP은 형식이 다르다.
-
-## 중단 시
-
-- 백업이나 복사 중 실패하면 도구는 기존 컨테이너의 재시작을 시도한다. 전원 장애나 강제 종료 후에는 수동 확인한다.
-- 전환 후 오류가 나면 sudo docker compose ps -a 및 sudo docker compose logs --tail=60 web worker로 확인한다.
-  새 데이터가 쓰였을 수 있어 자동으로 과거 경로로 되돌리지 않는다. 필요한 경우 웹·워커를 중지하고 양쪽 사본을 보존한다.
-- 경로와 데이터가 맞고 기동만 실패했다면 sudo docker compose up -d --no-deps web worker worker-2 worker-3 rejudge-worker 로 재시도한다.
-  전환 전으로 돌아가려면 신규 쓰기가 없음을 먼저 확인한 뒤 최초 백업의 .env와 원래 디렉터리, 그 시점의 코드와 DB를 함께 사용한다.
-  새로 들어온 데이터가 있으면 복구용 환경에서 먼저 대조한다.
+사설 TLS 인증서는 설치일로부터 365일 동안 유효하다. `sudo openssl x509 -enddate -noout -in /etc/oj/api.crt`로
+확인하고 만료 전 또는 사설 IP 변경 시 재발급한다. 두 서버를 멈추고 /etc/oj를 비공개 백업한 뒤
+웹의 api.env, api.crt, api.key, worker-join.json을 별도 보호 디렉터리로 옮긴다. 웹 설치를 다시 실행하고
+새 등록 파일로 워커를 다시 등록한다. 인증서 검증을 끄지 않는다.
