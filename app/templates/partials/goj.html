@@ -1,0 +1,29 @@
+{% macro icon(name) -%}
+{% set paths = {
+    "home": "M2 11L12 2L22 11M5 9V21H19V9M10 21V14H14V21",
+    "problems": "M7 6L2 12L7 18M17 6L22 12L17 18M14 3L10 21",
+    "status": "M2 12H7L10 4L14 20L17 12H22",
+    "contest": "M7 4H17V10C17 17 7 17 7 10ZM7 6H3Q3 13 8 12M17 6H21Q21 13 16 12M12 16V20M7 21H17",
+    "group": "M3 21V18C3 13 15 13 15 18V21M9 11A4 4 0 1 1 9 3A4 4 0 1 1 9 11M16 4Q22 7 16 11M17 15Q22 16 21 21",
+    "board": "M4 3H20Q22 3 22 5V15Q22 17 20 17H10L4 21V17Q2 17 2 15V5Q2 3 4 3ZM7 8H17M7 12H13",
+    "bell": "M3 18H21L19 15V10C19 1 5 1 5 10V15ZM10 21Q12 23 14 21M12 2V3",
+    "find": "M10 3A7 7 0 1 1 10 17A7 7 0 0 1 10 3M15 15L21 21",
+    "check": "M5 12L10 17L20 6",
+    "time": "M12 2a10 10 0 1 0 .01 0M12 6V12L16 14",
+    "save": "M6 3H18V21L12 17L6 21Z",
+    "menu": "M3 6H21M3 12H21M3 18H21",
+    "side": "M3 4H21V20H3ZM9 4V20",
+    "sun": "M12 7a5 5 0 1 0 .01 0M12 2V4M12 20V22M2 12H4M20 12H22M5 5L6.5 6.5M17.5 17.5L19 19M5 19L6.5 17.5M17.5 6.5L19 5",
+    "moon": "M21 15A10 10 0 0 1 9 3A10 10 0 1 0 21 15Z",
+    "copy": "M9 8H20V21H9ZM15 5V3H4V16H6",
+    "book": "M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20",
+    "calendar": "M4 5H20V21H4ZM7 3V8M17 3V8M4 11H20",
+    "plus": "M12 5V19M5 12H19",
+    "shuffle": "M3 6H6L17 18H21M17 15L21 18L17 21M3 18H6L10 14M14 10L17 6H21M17 3L21 6L17 9"
+} %}
+<svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="{{ paths[name] }}"/></svg>
+{%- endmacro %}
+
+{% macro bookmark(pid) -%}
+<button type="button" data-bookmark="{{ pid }}" class="square bookmark" title="이 브라우저에 문제 저장" aria-label="문제 저장" aria-pressed="false">{{ icon('save') }}</button>
+{%- endmacro %}

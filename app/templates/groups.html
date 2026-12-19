@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="page-title">
-    <h2>그룹</h2>
+    <h1>그룹</h1>
     {% if user %}<a class="button" href="/groups/new">그룹 만들기</a>{% endif %}
 </div>
 <form method="get" action="/groups" class="box search-box">
@@ -12,7 +12,7 @@
         {% if q %}<a class="button secondary" href="/groups">초기화</a>{% endif %}
     </div>
 </form>
-<table>
+<div class="card scroll"><table>
     <thead><tr><th>ID</th><th>그룹명</th><th>설명</th><th>소유자</th><th>공개</th><th>분반</th><th>회원 수</th></tr></thead>
     <tbody>
         {% for group in groups %}
@@ -29,5 +29,5 @@
         <tr><td colspan="7">아직 생성된 그룹이 없습니다.</td></tr>
         {% endfor %}
     </tbody>
-</table>
+</table></div>
 {% endblock %}

@@ -671,11 +671,7 @@ def build_user_profile_context(db: Session, request: Request, viewer: User | Non
         else:
             level = 4
         streak_days.append({"date": day.isoformat(), "count": count, "level": level})
-    current_streak = 0
-    check_day = today_key_dt
-    while ac_dates.get(check_day.isoformat(), 0) > 0:
-        current_streak += 1
-        check_day -= timedelta(days=1)
+    current_streak = current_solve_streak(ac_dates, today_key_dt)
     longest_streak = 0
     current_run = 0
     for day in sorted(ac_dates):
@@ -2659,6 +2655,8 @@ def home_recent_submission_logs(db: Session, user: Optional[User] = None, limit:
             "user_profile_url": f"/users/{submission.user.username}" if submission.user and not getattr(submission.user, "is_deleted", False) else "",
             "problem_id": submission.problem_id,
             "problem_title": problem_title,
+            "language": language_label(submission.language),
+            "time": format_kst(submission.created_at)[11:19],
             "result": result_label(submission.result),
             "result_code": submission.result,
         })
@@ -2760,6 +2758,35 @@ def active_home_contests(db: Session, user: Optional[User], limit: int = 2) -> l
     return query.order_by(Contest.start_time.asc(), Contest.end_time.asc()).limit(limit).all()
 
 
+def current_solve_streak(dates, today):
+    check_day = today
+    while check_day.isoformat() in dates:
+        check_day -= timedelta(days=1)
+    return (today - check_day).days
+
+
+def home_learning(db: Session, user: Optional[User]):
+    if not user:
+        return None, 0
+    # Match the profile's non-contest streak and 06:00 KST day boundary.
+    accepted = db.query(Submission).filter(
+        Submission.user_id == user.id, Submission.contest_id.is_(None), Submission.result == "AC"
+    )
+    dates = {streak_day_key(t) for t, in accepted.with_entities(Submission.created_at) if t}
+    today = (datetime.now(APP_TIMEZONE) - timedelta(hours=6)).date()
+    # Resume only ordinary practice on currently public, judgeable problems.
+    last = (
+        db.query(Submission.problem_id, Submission.language, Submission.created_at, Problem.title, Problem.tier)
+        .join(Problem, Submission.problem_id == Problem.id)
+        .filter(Submission.user_id == user.id, Submission.contest_id.is_(None),
+                Submission.practice_id.is_(None), Problem.is_public.is_(True),
+                Problem.is_contest_only.is_(False), Problem.is_judge_ready.is_(True),
+                ~Problem.id.in_(accepted.with_entities(Submission.problem_id)))
+        .order_by(Submission.id.desc()).first()
+    )
+    return last, current_solve_streak(dates, today)
+
+
 @app.get("/", response_class=HTMLResponse)
 def site_home(request: Request, db: Session = Depends(get_db)):
     user = get_current_user(request, db)
@@ -2770,9 +2797,11 @@ def site_home(request: Request, db: Session = Depends(get_db)):
     board_posts = db.query(BoardPost).filter(BoardPost.board_scope == "site").order_by(BoardPost.id.desc()).limit(5).all()
     queue_status = front_queue_status(db)
     profile_summary = user_rating_summary(db, user) if user else None
-    profile_tier_class = tier_group(profile_summary["tier"]) if profile_summary else "unrated"
     profile_progress = rating_progress_summary(profile_summary["rating"]) if profile_summary else None
+    resume, streak = home_learning(db, user)
     context = {
+        "resume": resume,
+        "streak": streak,
         "request": request,
         "user": user,
         "recent_problems": recent_problems,
@@ -2786,7 +2815,6 @@ def site_home(request: Request, db: Session = Depends(get_db)):
         "online_user_count": count_active_visitors(),
         "queue_status": queue_status,
         "profile_summary": profile_summary,
-        "profile_tier_class": profile_tier_class,
         "profile_progress": profile_progress,
         "now": now(),
         "problem_statement_excerpt": problem_statement_excerpt,
@@ -2870,9 +2898,16 @@ def index(request: Request, q: str = "", difficulty: str = "", tag: str = "", db
     problem_tags_display = problem_tag_display_map(db, problems)
     algorithm_tags = db.query(AlgorithmTag).filter(AlgorithmTag.is_active == True).order_by(AlgorithmTag.order_index.asc(), AlgorithmTag.name.asc()).all()  # noqa: E712
     queue_status = front_queue_status(db)
-    active_contest = active_front_contest(db, user)
-    profile_summary = user_rating_summary(db, user) if user else None
-    profile_tier_class = tier_group(profile_summary["tier"]) if profile_summary else "unrated"
+    states = {}
+    if user:
+        attempts = db.query(Submission.problem_id, Submission.result).filter(
+            Submission.user_id == user.id, Submission.contest_id.is_(None)
+        ).distinct()
+        for pid, verdict in attempts:
+            if verdict == "AC":
+                states[pid] = "solved"
+            else:
+                states.setdefault(pid, "tried")
     return templates.TemplateResponse("index.html", {
         "request": request,
         "user": user,
@@ -2882,9 +2917,7 @@ def index(request: Request, q: str = "", difficulty: str = "", tag: str = "", db
         "algorithm_tags": algorithm_tags,
         "problem_tags_display": problem_tags_display,
         "queue_status": queue_status,
-        "active_contest": active_contest,
-        "profile_summary": profile_summary,
-        "profile_tier_class": profile_tier_class,
+        "states": states,
     })
 
 

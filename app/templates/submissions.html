@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>{% if only_mine %}내 제출 기록{% else %}전체 제출 기록{% endif %}</h2>
+<h1 class="headline">채점 현황</h1>
+<div class="tabs">
+    <a href="/submissions" class="{{ 'sel' if not only_mine }}">전체 제출</a>
+    {% if user %}<a href="/my-submissions" class="{{ 'sel' if only_mine }}">내 제출</a>{% endif %}
+</div>
 <form method="get" class="box filter-form horizontal-filter">
     <div>
         <label>문제 번호</label>
@@ -20,6 +24,19 @@
         </select>
     </div>
     <div>
+        <label>결과</label>
+        <select name="result">
+            <option value="">전체</option>
+            {% for result in result_options %}<option value="{{ result }}" {% if filters.result == result %}selected{% endif %}>{{ result_label(result) }}</option>{% endfor %}
+        </select>
+    </div>
+    <div>
+        <label>구분</label>
+        <select name="contest_scope">
+            {% for key,label in [('', '전체'),('normal','일반'),('contest','대회'),('practice','그룹 연습')] %}<option value="{{ key }}" {% if filters.contest_scope == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+    </div>
+    <div>
         <label>페이지 크기</label>
         <select name="per_page">
             {% for size in [25, 50, 100, 200] %}<option value="{{ size }}" {% if filters and filters.per_page == size %}selected{% endif %}>{{ size }}개</option>{% endfor %}
@@ -31,7 +48,7 @@
     </div>
 </form>
 <p class="hint">총 {{ total_count }}건 중 {{ page }} / {{ total_pages }} 페이지를 표시합니다.</p>
-<table>
+<div class="card scroll"><table class="submission-table">
     <thead>
         <tr>
             <th>제출 번호</th><th>사용자</th><th>문제</th><th>언어</th><th>상태</th><th>결과</th><th>실행시간</th><th>메모리</th><th>시간</th>{% if user and user.is_admin %}<th>관리</th>{% endif %}
@@ -58,9 +75,9 @@
             <td>{{ s.created_at|kst_time }}</td>
             {% if user and user.is_admin %}<td><form action="/admin/submissions/{{ s.id }}/delete" method="post" class="inline-actions" onsubmit="return confirmDanger(this, '제출을 삭제하겠습니다', '이 제출 기록을 삭제합니다.');"><button type="submit" class="danger">삭제</button></form></td>{% endif %}
         </tr>
-        {% endfor %}
+        {% else %}<tr><td colspan="{{ 10 if user and user.is_admin else 9 }}" class="empty">조건에 맞는 제출이 없습니다.</td></tr>{% endfor %}
     </tbody>
-</table>
+</table></div>
 
 {% if total_pages > 1 %}
 <div class="pagination box">

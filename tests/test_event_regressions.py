@@ -298,3 +298,52 @@ def test_http_auth_csrf_and_password_gate(db, app_main):
         changed = client.post("/change-password", data={"new_password": "new-test-password", "new_password_confirm": "new-test-password", "csrf_token": token}, follow_redirects=False)
         assert changed.status_code == 303
         assert client.get("/problems").status_code == 200
+
+
+def test_goj_resume_excludes_solved_private_unready_and_contest_work(db, app_main):
+    user = make_user(db)
+    other = make_user(db, "another")
+    pending = make_problem(db)
+    solved = make_problem(db)
+    private = make_problem(db, is_public=False)
+    unready = make_problem(db, is_judge_ready=False)
+    contest_only = make_problem(db, is_contest_only=True)
+    add_submission(db, user, pending, result="WA")
+    add_submission(db, user, solved)
+    add_submission(db, user, solved, result="WA")
+    for problem in (private, unready, contest_only):
+        add_submission(db, user, problem, result="WA")
+    add_submission(db, user, solved, make_contest(db), result="WA")
+    add_submission(db, other, solved, result="WA")
+    assert app_main.home_learning(db, None) == (None, 0)
+    assert app_main.home_learning(db, user)[0].problem_id == pending.id
+    add_submission(db, user, pending)
+    assert app_main.home_learning(db, user)[0] is None
+
+
+def test_goj_home_filters_and_role_navigation(db, app_main):
+    import re
+    from fastapi.testclient import TestClient
+
+    user = make_user(db)
+    pending = make_problem(db, tier=7)
+    solved = make_problem(db, tier=3)
+    add_submission(db, user, solved)
+    add_submission(db, user, pending, result="WA")
+    with TestClient(app_main.app) as client:
+        home = client.get("/").text
+        assert "Geumyeom Online Judge" in home and "이어서 풀기" not in home
+        token = re.search(r'name="csrf-token" content="([^"]+)"', home).group(1)
+        response = client.post("/login", data={
+            "username": user.username, "password": "test-password", "csrf_token": token,
+        })
+        assert response.status_code == 200
+        assert f'href="/problems/{pending.id}">이어서 풀기' in client.get("/").text
+        problems = client.get("/problems?view=saved").text
+        assert f'data-pid="{pending.id}" data-state="tried" data-level="silver"' in problems
+        assert f'data-pid="{solved.id}" data-state="solved"' in problems
+        assert '/admin/' not in problems
+        assert 'name="result"' in client.get("/my-submissions?result=WA").text
+        detail = client.get(f"/problems/{pending.id}").text
+        assert "Silver IV" in detail and 'name="code"' in detail
+        assert 'data-bookmark=' in detail

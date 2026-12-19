@@ -1,11 +1,17 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>{{ contest.title }} {% if contest.is_exam_mode %}<span class="badge danger-badge">시험/평가 모드</span>{% endif %}</h2>
+{% set winter = not contest.is_exam_mode and ('christmas' in contest.title|lower or '크리스마스' in contest.title or '겨울' in contest.title) %}
+<section class="festival{% if winter %} snow{% endif %}">
+    {% if winter %}<img class="winter" src="/static/winter.svg" alt="">{% else %}{% include "partials/cubes.html" %}{% endif %}
+    <div class="intro">
+        <div class="kicker"><span class="pill">{{ phase_info.status }}</span>{{ '시험/평가 모드' if contest.is_exam_mode else 'GOJ 대회' }}</div>
+        <h1>{{ contest.title }}</h1>
+        <p><span>{{ contest.start_time.strftime('%Y.%m.%d %H:%M') }}</span> – <span>{{ contest.end_time.strftime('%H:%M' if contest.start_time.date() == contest.end_time.date() else '%Y.%m.%d %H:%M') }} KST</span></p>
+        <p class="countdown" id="timer"></p>
+    </div>
+</section>
 <div class="box">
     {{ contest.description|rich_text }}
-    <p><b>시작:</b> {{ contest.start_time|plain_time }}</p>
-    <p><b>종료:</b> {{ contest.end_time|plain_time }}</p>
-    <p><b>상태:</b> <span class="badge badge-{{ phase_info.class }}">{{ phase_info.status }}</span></p>
     <p class="hint">{{ phase_info.message }}</p>
     {% if contest.is_exam_mode %}
     <div class="notice-box exam-notice">
@@ -21,7 +27,7 @@
     {% if scoreboard_frozen %}<div class="info-box">현재 일반 참가자에게는 프리즈 시점 기준 순위표가 표시됩니다.</div>{% endif %}
     <p><b>공개 여부:</b> {% if contest.is_public %}공개{% else %}비공개{% endif %}</p>
     {% endif %}
-    <p><b>남은 시간:</b> <span id="timer"></span></p>
+
     {% if contest_closed and user and user.is_admin %}
     <p class="hint">대회가 종료되어 질문 등록, 문제 추가, 문제 순서 변경이 비활성화되었습니다.</p>
     {% endif %}

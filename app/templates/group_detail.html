@@ -1,11 +1,18 @@
 {% extends "base.html" %}
 {% block content %}
+<section class="classhero">
+    {% include "partials/cubes.html" %}
+    <div class="intro">
+        <div class="kicker">{{ icon('book') }} {{ '학교 분반' if group.is_school_group else '스터디 그룹' }} · {{ '공개' if group.is_public else '비공개' }}</div>
+        <h1>{{ group.name }}</h1>
+        <p>{{ display_username(group.owner) }} · 회원 {{ count_active_group_members(group) }}명</p>
+        {% if membership or can_manage %}<a class="btn primary" href="#practice" data-practice-link>연습 보기</a>{% endif %}
+    </div>
+</section>
 <section class="box">
-    <h2>{{ group.name }}</h2>
     {{ group.description|rich_text }}
     <p><b>소유자:</b> {% if group.owner and not group.owner.is_deleted %}<a class="username-link" href="/users/{{ group.owner.username }}">{{ display_username(group.owner) }}</a>{% else %}{{ display_username(group.owner) }}{% endif %}</p>
-    <p><b>공개 여부:</b> {{ "공개" if group.is_public else "비공개" }}</p>
-    <p><b>학교 분반 그룹:</b> {{ "활성화" if group.is_school_group else "미활성화" }}{% if group.school_group_request_status == "pending" %} <span class="hint">(승인 대기 중)</span>{% elif group.school_group_request_status == "rejected" %} <span class="hint">(최근 신청 거절)</span>{% endif %}</p>
+    {% if can_manage %}<p><b>학교 분반 그룹:</b> {{ "활성화" if group.is_school_group else "미활성화" }}{% if group.school_group_request_status == "pending" %} <span class="hint">(승인 대기 중)</span>{% elif group.school_group_request_status == "rejected" %} <span class="hint">(최근 신청 거절)</span>{% endif %}</p>{% endif %}
     {% if invite_error %}<div class="error-box">{{ invite_error }}</div>{% endif %}
     {% if invite_message %}<div class="info-box">{{ invite_message }}</div>{% endif %}
     {% if can_manage %}
@@ -377,7 +384,13 @@ student01,1234,홍길동,10101"></textarea>
             <td>{{ item.title }}</td>
             <td>{{ item.description|rich_text }}</td>
             <td>{{ item.start_time|plain_time if item.start_time else '제한 없음' }} ~ {{ item.end_time|plain_time if item.end_time else '제한 없음' }}</td>
-            <td>{{ practice_items.get(item.id, [])|length }}개</td>
+            <td>
+                {% set count = practice_items.get(item.id, [])|length %}
+                {% for row in practice_boards.get(item.id, []) if user and row.user.id == user.id and count %}
+                <span>내 진행도 · {{ row.solved_count }} / {{ count }}</span>
+                <div class="meter"><span style="width:{{ (row.solved_count * 100 / count)|round }}%"></span></div>
+                {% else %}{{ count }}개{% endfor %}
+            </td>
             <td>{% if practice_is_closed(item) %}종료{% elif practice_is_open(item) %}진행 중{% else %}시작 전{% endif %}</td>
             <td><a class="button secondary" href="/groups/{{ group.id }}/practices/{{ item.id }}">입장</a></td>
         </tr>

@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="page-title">
-    <h2>대회 목록</h2>
+    <h1>대회 목록</h1>
     {% if user and user.is_admin %}<a class="button" href="/admin/contests/new">대회 개최</a>{% endif %}
 </div>
-<table>
+<div class="card scroll"><table>
     <thead><tr><th>번호</th><th>대회명</th><th>상태</th><th>남은 시간</th><th>시작</th><th>종료</th><th>문제 수</th></tr></thead>
     <tbody>
         {% for contest in contests %}
@@ -18,7 +18,7 @@
             <td>{{ contest.end_time|plain_time }}</td>
             <td>{{ contest.problem_links|length }}</td>
         </tr>
-        {% endfor %}
+        {% else %}<tr><td colspan="7" class="empty">등록된 대회가 없습니다.</td></tr>{% endfor %}
     </tbody>
-</table>
+</table></div>
 {% endblock %}
