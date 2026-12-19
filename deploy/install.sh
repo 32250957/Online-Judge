@@ -46,6 +46,7 @@ if [[ $role == web ]]; then
             ln -s "$site" /etc/nginx/sites-enabled/oj
         fi
         nginx -t
+        systemctl enable --now nginx
         systemctl reload nginx
     fi
     echo 'Web installed. Import the backup before running sudo oj start.'
