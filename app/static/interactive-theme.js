@@ -85,12 +85,25 @@
         el.style.width = width + '%';
     }
 
+    const workerPill = document.querySelector('[data-worker-status]');
+    const workerLabel = document.querySelector('[data-worker-label]');
+    const workerCounts = document.querySelectorAll('[data-worker-count]');
+
+    function showWorkers(count) {
+        const known = Number.isInteger(count) && count >= 0;
+        workerCounts.forEach(el => { el.textContent = known ? count + '개' : '—'; });
+        workerPill?.classList.toggle('worker-offline', !known || !count);
+        if (workerLabel) workerLabel.textContent = !known ? '워커 상태 확인 불가'
+            : count ? '채점 워커 ' + count + '개 활성' : '채점 워커 응답 없음';
+    }
+
     async function refreshFrontStatus() {
         try {
-            const response = await fetch('/api/front-status', { cache: 'no-store' });
-            if (!response.ok) return;
+            const response = await fetch('/api/front-status', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+            if (!response.ok) return showWorkers(null);
             const data = await response.json();
             const queue = data.queue || {};
+            showWorkers(queue.active_workers);
             const normal = queue.normal || {};
             const rejudge = queue.rejudge || {};
             const waiting = queue.waiting || {};
@@ -104,7 +117,7 @@
             if (health) health.textContent = queue.healthy ? '정상' : '확인 필요';
             if (contestTitle && data.contest) contestTitle.textContent = data.contest.title;
         } catch (error) {
-            // 네트워크 오류가 있어도 화면 자체는 최초 로드 상태를 유지한다.
+            showWorkers(null);
         }
     }
 

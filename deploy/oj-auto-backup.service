@@ -1,0 +1,19 @@
+[Unit]
+Description=Online Judge verified online backup
+After=postgresql.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/oj/web.env
+StartLimitIntervalSec=1h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/oj/backup.env
+ExecStart=/usr/local/sbin/oj auto-backup
+UMask=0077
+Nice=10
+PrivateTmp=true
+ProtectHome=true
+TimeoutStartSec=30min
+Restart=on-failure
+RestartSec=5min

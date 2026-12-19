@@ -2800,12 +2800,14 @@ def front_queue_status(db: Session) -> dict:
     queued_rejudge = db.query(JudgeJob).filter(JudgeJob.job_type == "rejudge", JudgeJob.status == "QUEUED").count()
     running_rejudge = db.query(JudgeJob).filter(JudgeJob.job_type == "rejudge", JudgeJob.status == "RUNNING").count()
     waiting_submissions = db.query(Submission).filter(Submission.result == "WAITING").count()
+    active_workers = _active_worker_count(db)
     total = max(queued_judge + running_judge + queued_rejudge + running_rejudge + waiting_submissions, 1)
     return {
         "normal": {"queued": queued_judge, "running": running_judge, "width": min(100, round(((queued_judge + running_judge) / total) * 100))},
         "rejudge": {"queued": queued_rejudge, "running": running_rejudge, "width": min(100, round(((queued_rejudge + running_rejudge) / total) * 100))},
         "waiting": {"count": waiting_submissions, "width": min(100, round((waiting_submissions / total) * 100))},
-        "healthy": _active_worker_count(db) > 0,
+        "active_workers": active_workers,
+        "healthy": active_workers > 0,
     }
 
 
@@ -3272,8 +3274,9 @@ def render_submissions_page(request: Request, db: Session, only_mine: bool):
 
 def _active_worker_count(db: Session) -> int:
     heartbeat_cutoff = utc_now() - timedelta(minutes=2)
-    recent_heartbeats = db.query(JudgeLog).filter(JudgeLog.event == "heartbeat").order_by(JudgeLog.id.desc()).limit(50).all()
-    return len({log.worker_name for log in recent_heartbeats if log.created_at and log.created_at >= heartbeat_cutoff})
+    return db.query(func.count(func.distinct(JudgeLog.worker_name))).filter(
+        JudgeLog.event == "heartbeat", JudgeLog.created_at >= heartbeat_cutoff
+    ).scalar()
 
 
 def _job_queue_position(db: Session, job: JudgeJob) -> int | None:
@@ -3639,9 +3642,8 @@ def api_worker_status(request: Request, db: Session = Depends(get_db)):
     require_admin(request, db)
     auto_requeued = requeue_stuck_judging_submissions(db, actor="worker-status")
     stuck_cutoff = utc_now() - timedelta(minutes=10)
-    heartbeat_cutoff = utc_now() - timedelta(minutes=2)
-    recent_heartbeats = db.query(JudgeLog).filter(JudgeLog.event == "heartbeat").order_by(JudgeLog.id.desc()).limit(20).all()
-    active_workers = len({log.worker_name for log in recent_heartbeats if log.created_at and log.created_at >= heartbeat_cutoff})
+    recent_heartbeats = db.query(JudgeLog).filter(JudgeLog.event == "heartbeat").order_by(JudgeLog.id.desc()).limit(5).all()
+    active_workers = _active_worker_count(db)
     return {
         "pending": db.query(Submission).filter(Submission.judge_status == "PENDING").count(),
         "judging": db.query(Submission).filter(Submission.judge_status == "JUDGING").count(),
@@ -3669,9 +3671,8 @@ def admin_worker_page(request: Request, db: Session = Depends(get_db)):
     user = require_admin(request, db)
     requeue_stuck_judging_submissions(db, actor="worker-page")
     stuck_cutoff = utc_now() - timedelta(minutes=10)
-    heartbeat_cutoff = utc_now() - timedelta(minutes=2)
-    recent_heartbeats = db.query(JudgeLog).filter(JudgeLog.event == "heartbeat").order_by(JudgeLog.id.desc()).limit(20).all()
-    active_workers = len({log.worker_name for log in recent_heartbeats if log.created_at and log.created_at >= heartbeat_cutoff})
+    recent_heartbeats = db.query(JudgeLog).filter(JudgeLog.event == "heartbeat").order_by(JudgeLog.id.desc()).limit(5).all()
+    active_workers = _active_worker_count(db)
     pending = db.query(Submission).filter(Submission.judge_status == "PENDING").count()
     judging = db.query(Submission).filter(Submission.judge_status == "JUDGING").count()
     queued_jobs = db.query(JudgeJob).filter(JudgeJob.status == "QUEUED").count()
@@ -3713,9 +3714,7 @@ def admin_judge_queue_page(request: Request, status: str = Query(""), db: Sessio
     counts = {key: (current_failed_job_count(db) if key == "FAILED" else db.query(JudgeJob).filter(JudgeJob.status == key).count()) for key in statuses}
     stuck_cutoff = utc_now() - timedelta(minutes=10)
     stuck_count = count_stuck_running_judge_jobs(db)
-    heartbeat_cutoff = utc_now() - timedelta(minutes=2)
-    recent_heartbeats = db.query(JudgeLog).filter(JudgeLog.event == "heartbeat").order_by(JudgeLog.id.desc()).limit(20).all()
-    active_workers = len({log.worker_name for log in recent_heartbeats if log.created_at and log.created_at >= heartbeat_cutoff})
+    active_workers = _active_worker_count(db)
     return templates.TemplateResponse("judge_queue.html", {"request": request, "user": user, "jobs": jobs, "counts": counts, "status": status, "statuses": statuses, "stuck_count": stuck_count, "active_workers": active_workers})
 
 
@@ -4069,9 +4068,7 @@ def collect_system_checks(db: Session) -> dict:
     running_jobs = db.query(JudgeJob).filter(JudgeJob.status == "RUNNING").count()
     failed_jobs = current_failed_job_count(db)
     recent_24h = utc_now() - timedelta(hours=24)
-    heartbeat_cutoff = utc_now() - timedelta(minutes=2)
-    recent_heartbeats = db.query(JudgeLog).filter(JudgeLog.event == "heartbeat", JudgeLog.created_at >= heartbeat_cutoff).all()
-    active_worker_count = len({log.worker_name for log in recent_heartbeats})
+    active_worker_count = _active_worker_count(db)
     operational_checks = {
         "db_connection": "OK",
         "problems_dir_exists": Path("problems").exists(),
@@ -4120,7 +4117,11 @@ def collect_system_checks(db: Session) -> dict:
 
 def serialize_model_rows(db: Session, model):
     rows = []
-    for obj in db.query(model).all():
+    query = db.query(model)
+    if model is JudgeLog:
+        # Restoring liveness would make stopped workers look online.
+        query = query.filter(JudgeLog.event != "heartbeat")
+    for obj in query.yield_per(1000):
         row = {}
         for column in obj.__table__.columns:
             value = getattr(obj, column.name)
@@ -4222,7 +4223,23 @@ def replace_directory_contents(source: Path, target: Path) -> None:
     shutil.copytree(source, target, dirs_exist_ok=True)
 
 
-def restore_backup_zip(db: Session, backup_bytes: bytes) -> None:
+def _insert_backup_rows(db, table, rows, progress=None):
+    # Old ZIPs can omit columns. Only batch contiguous rows with matching
+    # keys, preserving defaults, explicit NULLs and self-reference order.
+    start = 0
+    stmt = table.insert()
+    while start < len(rows):
+        end = start + 1
+        while (end < min(start + 500, len(rows))
+               and rows[end].keys() == rows[start].keys()):
+            end += 1
+        db.execute(stmt, rows[start:end])
+        if progress and (end == len(rows) or end // 10000 != start // 10000):
+            progress(f"{table.name}: {end}/{len(rows)}")
+        start = end
+
+
+def restore_backup_zip(db: Session, backup_bytes: bytes, *, progress=None) -> None:
     # Validate JSON and archive paths completely before touching DB or live files.
     with tempfile.TemporaryDirectory(prefix="oj-restore-") as temp, zipfile.ZipFile(io.BytesIO(backup_bytes), "r") as zf:
         if "manifest.json" not in zf.namelist():
@@ -4242,9 +4259,16 @@ def restore_backup_zip(db: Session, backup_bytes: bytes) -> None:
             if table.name == SiteAppearance.__tablename__ and table_path not in zf.namelist():
                 restored[table.name] = []
                 continue
-            raw_rows = json.loads(zf.read(table_path).decode("utf-8"))
+            if progress:
+                progress(f"Reading {table.name} ...")
+            raw_rows = json.loads(zf.read(table_path))
             if not isinstance(raw_rows, list) or any(not isinstance(row, dict) for row in raw_rows):
                 raise ValueError(f"잘못된 테이블 데이터: {table.name}")
+            if model is JudgeLog:
+                before = len(raw_rows)
+                raw_rows = [row for row in raw_rows if row.get("event") != "heartbeat"]
+                if progress:
+                    progress(f"Skipped stale worker heartbeats: {before - len(raw_rows)}")
             restored[table.name] = [
                 {column.name: coerce_model_value(column, row[column.name])
                  for column in table.columns if column.name in row}
@@ -4271,8 +4295,7 @@ def restore_backup_zip(db: Session, backup_bytes: bytes) -> None:
             # Preserve old sequences until data insertion and file replacement succeed.
             db.execute(text(f"TRUNCATE {table_names} CONTINUE IDENTITY CASCADE"))
             for table in Base.metadata.sorted_tables:
-                for row in restored[table.name]:
-                    db.execute(table.insert().values(**row))
+                _insert_backup_rows(db, table, restored[table.name], progress)
             for name in folders:
                 changed.append(name)
                 replace_directory_contents(staged / name, Path(name))
@@ -4434,7 +4457,7 @@ def admin_page(request: Request, db: Session = Depends(get_db)):
         "recent_submissions": recent_submissions,
         "result_rows": result_rows,
         "judge_queue_counts": {key: (current_failed_job_count(db) if key == "FAILED" else db.query(JudgeJob).filter(JudgeJob.status == key).count()) for key in ["QUEUED", "RUNNING", "FAILED"]},
-        "active_worker_count": len({log.worker_name for log in db.query(JudgeLog).filter(JudgeLog.event == "heartbeat", JudgeLog.created_at >= utc_now() - timedelta(minutes=2)).order_by(JudgeLog.id.desc()).limit(20).all()}),
+        "active_worker_count": _active_worker_count(db),
         "ranking_cache_size": len(RANKING_CACHE),
         "slow_request_count": len(SLOW_REQUESTS),
         "recent_audit_logs": db.query(AuditLog).order_by(AuditLog.id.desc()).limit(8).all(),

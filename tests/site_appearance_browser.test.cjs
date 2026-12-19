@@ -96,3 +96,36 @@ test('dates farther than the browser timer limit do not activate early', () => {
     app.advance(future-2147483647+10);
     assert.equal(app.classes.has('event-theme'), true);
 });
+
+test('live worker counts distinguish active, offline, and polling failure', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '../app/static/interactive-theme.js'), 'utf8');
+    const counts = [{}, {}], label = {};
+    let offline, refresh, count = 2;
+    const document = {
+        documentElement: {},
+        getElementById: id => id === 'front-queue-card' ? {} : null,
+        querySelector: name => ({
+            '[data-worker-label]':label,
+            '[data-worker-status]':{classList:{toggle(_, state){ offline = state; }}},
+        })[name],
+        querySelectorAll: name => name === '[data-worker-count]' ? counts : [],
+    };
+    const window = {addEventListener(){}, matchMedia:()=>({matches:true}), setInterval(fn){refresh=fn;}};
+    vm.runInNewContext(source, {window, document, requestAnimationFrame(){}, AbortSignal:{timeout(){}},
+        fetch:async()=>({ok:count !== null,json:async()=>({queue:{active_workers:count}})})});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(counts.map(x=>x.textContent), ['2개', '2개']);
+    assert.equal(offline,false);
+    count = 0;
+    await refresh();
+    assert.equal(label.textContent, '채점 워커 응답 없음');
+    assert.equal(offline,true);
+    count = null;
+    await refresh();
+    assert.equal(label.textContent, '워커 상태 확인 불가');
+    assert.equal(counts[0].textContent, '—');
+    count = 1;
+    await refresh();
+    assert.equal(label.textContent, '채점 워커 1개 활성');
+    assert.equal(offline,false);
+});

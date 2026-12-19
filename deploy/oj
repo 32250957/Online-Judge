@@ -18,10 +18,13 @@ web() (
     cd /var/lib/oj/web
     runuser -u ojweb -- env -i HOME=/var/lib/oj/web PATH=/usr/bin:/bin \
         PYTHONPATH=/opt/oj/web DATABASE_URL=postgresql+psycopg2:///ojdb OJ_DATA_ROOT=/var/lib/oj/web \
+        OJ_BACKUP_BUCKET="${OJ_BACKUP_BUCKET:-}" OJ_BACKUP_KEEP="${OJ_BACKUP_KEEP:-7}" \
+        OJ_HEARTBEAT_DAYS="${OJ_HEARTBEAT_DAYS:-7}" \
         /opt/oj/venv/bin/python -BP "$@"
 )
 case ${1:-} in
     check) web -m tools.regression_check ;;
+    auto-backup) web -m tools.oj_ops auto-backup ;;
     verify) web -m tools.oj_ops verify "$(realpath -e "$2")" ;;
     init|import)
         if systemctl is-active --quiet oj-web oj-api; then
@@ -43,5 +46,5 @@ case ${1:-} in
             systemctl stop "${resume[@]}"
         fi
         web -m tools.oj_ops backup ;;
-    *) echo 'oj start | stop | status | restart | logs | check | import ZIP | backup | verify DIRECTORY' >&2; exit 1 ;;
+    *) echo 'oj start | stop | status | restart | logs | check | import ZIP | backup | auto-backup | verify DIRECTORY' >&2; exit 1 ;;
 esac

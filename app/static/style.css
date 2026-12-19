@@ -2123,6 +2123,12 @@ body.interactive-theme {
     background: #34d399;
     box-shadow: 0 0 16px rgba(52,211,153,.85);
 }
+.home-system-pill.worker-offline {
+    color: #ffe3a3;
+    background: #713f1240;
+    border-color: #fbbf2466;
+}
+.worker-offline .pulse-dot { background: #fbbf24; box-shadow: none; }
 .home-slogan {
     font-size: clamp(4.5rem, 9vw, 7.8rem);
     line-height: .94;

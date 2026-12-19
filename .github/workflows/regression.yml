@@ -20,9 +20,13 @@ jobs:
           sudo oj start
           curl -fsS --retry 12 --retry-connrefused --retry-delay 2 http://127.0.0.1:8000/login >/dev/null
           sudo oj check
+          sudo bash deploy/update-web-ops.sh
       - name: Install dedicated worker and run a real HTTPS job
         run: |
-          sudo bash deploy/install.sh judge /etc/oj/worker-join.json
+          if sudo bash deploy/install.sh judge /etc/oj/worker-join.json; then
+            echo "Role guard failed"; exit 1
+          fi
+          sudo env OJ_CI_LOOPBACK=1 bash deploy/install.sh judge /etc/oj/worker-join.json
           sudo systemctl start oj-judge
           sudo -u ojweb env PYTHONPATH=/opt/oj/web DATABASE_URL=postgresql+psycopg2:///ojdb \
             /opt/oj/venv/bin/python -BP - <<'PY'
@@ -49,6 +53,17 @@ jobs:
             sleep 2
           done
           test "$result" = AC
+          web_pid=$(systemctl show oj-web -p MainPID --value)
+          api_pid=$(systemctl show oj-api -p MainPID --value)
+          sudo systemctl start oj-auto-backup.service
+          test "$web_pid" = "$(systemctl show oj-web -p MainPID --value)"
+          test "$api_pid" = "$(systemctl show oj-api -p MainPID --value)"
+          online=$(sudo find /var/lib/oj/web/backups/automatic -mindepth 1 -maxdepth 1 -name '*Z-*' -type d -print -quit)
+          sudo oj verify "$online"
+          sudo -u postgres createdb -O ojweb oj_online_restore
+          sudo -u ojweb pg_restore --exit-on-error -d oj_online_restore "$online/database.dump"
+          test "$(sudo -u ojweb psql -At -d oj_online_restore -c 'SELECT result FROM submissions WHERE id=1')" = AC
+          sudo cmp "$online/problems/1110/tests/1.in" /var/lib/oj/web/problems/1110/tests/1.in
           sudo systemctl stop oj-judge
           sudo oj backup
           snapshot=$(sudo find /var/lib/oj/web/backups -maxdepth 1 -type d -name '*Z-*' -print -quit)
@@ -77,5 +92,5 @@ jobs:
       - name: Service diagnostics on failure
         if: failure()
         run: |
-          sudo journalctl -u oj-web -u oj-api -u oj-judge -u isolate --no-pager -n 70
+          sudo journalctl -u oj-web -u oj-api -u oj-judge -u oj-auto-backup -u isolate --no-pager -n 70
           sudo -u ojweb psql -d ojdb -c 'SELECT result, left(detail, 500) FROM submissions' || true

@@ -5,7 +5,25 @@ set -euo pipefail
 role=${1:-}
 arg=${2:-}
 [[ $role =~ ^(web|judge)$ && -n $arg ]] || { echo 'Usage: install.sh web PRIVATE_IPV4 [DOMAIN] | judge JOIN_FILE' >&2; exit 1; }
-if [[ $role == judge ]]; then arg=$(realpath -e "$arg"); fi
+# Refuse a role mix-up before changing packages, users or secrets.
+host=$(hostname -s)
+if [[ ( $role == judge && $host == oj-web ) || ( $role == web && $host == oj-judge ) ]]; then
+    echo "Wrong host: refusing to install $role on $host" >&2
+    exit 1
+fi
+if [[ $role == judge ]]; then
+    if [[ -e /etc/oj/web.env || -e /etc/oj/api.env || -d /opt/oj/web ]]; then
+        # GitHub Actions runs the disposable integration pair on loopback only.
+        if [[ ${OJ_CI_LOOPBACK:-} != 1 ]] || ! grep -qxF OJ_API_HOST=127.0.0.1 /etc/oj/api.env; then
+            echo 'This machine already hosts the OJ web application.' >&2
+            exit 1
+        fi
+    fi
+    arg=$(realpath -e "$arg")
+elif [[ -e /etc/oj/judge.env || -d /opt/oj/judge ]]; then
+    echo 'This machine already hosts the OJ worker.' >&2
+    exit 1
+fi
 cd "$(dirname "$0")/.."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
@@ -35,7 +53,7 @@ if [[ $role == web ]]; then
         (umask 077; printf 'DATABASE_URL=postgresql+psycopg2:///ojdb\nOJ_DATA_ROOT=/var/lib/oj/web\nSESSION_COOKIE_SECURE=1\nSESSION_SECRET_KEY=%s\n' "$(openssl rand -hex 48)" > /etc/oj/web.env)
     fi
     python3 deploy/pair.py web "$arg"
-    install -m644 deploy/oj-{web,api}.service /etc/systemd/system/
+    install -m644 deploy/oj-{web,api}.service deploy/oj-auto-backup.{service,timer} /etc/systemd/system/
     systemctl daemon-reload
     oj init
     if [[ -n ${3:-} ]]; then
