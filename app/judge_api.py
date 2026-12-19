@@ -1,0 +1,77 @@
+"""Private HTTPS service on the web VM. Never mounted on the public FastAPI app."""
+import os
+import secrets
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from app.database import SessionLocal
+from app import queue
+
+app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    token = os.getenv("OJ_WORKER_TOKEN", "")
+    if len(token) < 32:
+        return JSONResponse({}, 503)
+    if not secrets.compare_digest(request.headers.get("authorization", "").encode(), f"Bearer {token}".encode()):
+        return JSONResponse({}, 401)
+    size = request.headers.get("content-length", "")
+    if "transfer-encoding" in request.headers or not size.isdecimal() or len(size) > 7 or int(size) > 131072:
+        return JSONResponse({}, 413)
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+class Worker(BaseModel):
+    model_config = {"extra": "forbid"}
+    worker: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
+
+
+class Claim(Worker):
+    kinds: list[Literal["judge", "rejudge"]] = Field(min_length=1, max_length=2)
+
+
+class Attempt(Worker):
+    job_id: int = Field(gt=0, le=2147483647)
+    lease: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class Result(Attempt):
+    result: Literal["AC", "WA", "TLE", "MLE", "RE", "CE", "SE"]
+    detail: str = Field(max_length=16000)
+    runtime_ms: int = Field(ge=0, le=2147483647, strict=True)
+    memory_kb: int = Field(ge=0, le=2147483647, strict=True)
+
+
+@app.post("/v1/claim")
+def claim(body: Claim):
+    with SessionLocal.begin() as db:
+        # Encode before committing so a serialization failure cannot consume a job.
+        return JSONResponse(queue.claim(db, body.worker, body.kinds))
+
+
+@app.post("/v1/heartbeat")
+def heartbeat(body: Attempt | Worker):
+    with SessionLocal.begin() as db:
+        if isinstance(body, Attempt):
+            pair = queue.owned(db, body.worker, body.job_id, body.lease)
+            if not pair:
+                raise HTTPException(409)
+            pair[1].lease_until = queue.now() + queue.LEASE
+        queue.log(db, body.worker, "heartbeat", "Isolate worker online")
+    return {"ok": True}
+
+
+@app.post("/v1/result")
+def result(body: Result):
+    with SessionLocal.begin() as db:
+        if not queue.complete(db, body.worker, body.job_id, body.lease, body.result, body.detail,
+                              body.runtime_ms, body.memory_kb):
+            raise HTTPException(409)
+    return {"ok": True}

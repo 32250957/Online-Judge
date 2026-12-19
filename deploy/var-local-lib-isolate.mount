@@ -1,0 +1,12 @@
+[Unit]
+Description=Bounded sandbox storage for IOI Isolate
+Before=isolate.service
+
+[Mount]
+What=tmpfs
+Where=/var/local/lib/isolate
+Type=tmpfs
+Options=size=384M,nosuid,nodev,mode=0755
+
+[Install]
+WantedBy=multi-user.target

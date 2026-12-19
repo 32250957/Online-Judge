@@ -3,68 +3,73 @@ on:
   pull_request:
   push:
     branches: [main]
+
 permissions:
   contents: read
+
 jobs:
   regression:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: oj
-          POSTGRES_PASSWORD: test-password
-          POSTGRES_DB: oj_test
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U oj -d oj_test"
-          --health-interval 5s --health-timeout 5s --health-retries 20
-    env:
-      OJ_TEST_DATABASE_URL: postgresql+psycopg2://oj:test-password@localhost:5432/oj_test
-      OJ_TEST_DOCKER: '1'
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - run: pip install -r requirements.txt pytest httpx
-      - name: Prepare judge images
+      - name: Install native web stack and private API
         run: |
-          docker pull python:3.11-slim
-          docker build -f Dockerfile.gcc -t oj-gcc:13 .
-          docker pull eclipse-temurin:17
-      - run: python -m pytest -q
-      - name: Check live design scheduling
-        run: node --test tests/site_appearance_browser.test.cjs
-      - name: Install host Isolate
+          sudo bash deploy/install.sh web 127.0.0.1 oj.example.test
+          sudo nginx -t
+          sudo oj start
+          curl -fsS --retry 12 --retry-connrefused --retry-delay 2 http://127.0.0.1:8000/login >/dev/null
+          sudo oj check
+      - name: Install dedicated worker and run a real HTTPS job
         run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-13 g++-13 openjdk-17-jdk-headless libcap-dev libseccomp-dev libsystemd-dev
-          git init "$RUNNER_TEMP/isolate"
-          git -C "$RUNNER_TEMP/isolate" fetch --depth 1 https://github.com/ioi/isolate.git 8f185bb37f3f23e29b33b0c7727c91c13429abe3
-          git -C "$RUNNER_TEMP/isolate" checkout --detach FETCH_HEAD
-          make -C "$RUNNER_TEMP/isolate" -j2 isolate isolate-cg-keeper
-          sudo make -C "$RUNNER_TEMP/isolate" install
-          sudo sed -i '/^subid_user = /d' /usr/local/etc/isolate
-          printf 'first_uid = 60000\nfirst_gid = 60000\nnum_boxes = 100\n' | sudo tee -a /usr/local/etc/isolate
-          sudo mount -t tmpfs -o size=1G,nosuid,nodev tmpfs /var/local/lib/isolate
-          sudo systemctl daemon-reload
-          sudo systemctl start isolate.service
+          sudo bash deploy/install.sh judge /etc/oj/worker-join.json
+          sudo systemctl start oj-judge
+          sudo -u ojweb env PYTHONPATH=/opt/oj/web DATABASE_URL=postgresql+psycopg2:///ojdb \
+            /opt/oj/venv/bin/python -BP - <<'PY'
+          import os
+          from pathlib import Path
+          os.chdir('/var/lib/oj/web')
+          from app.database import SessionLocal
+          from app.models import Problem, Submission, User, JudgeJob
+          with SessionLocal.begin() as db:
+              db.add(User(id=1,username='ci',password_hash='no-login'))
+              db.add(Problem(id=1110,title='echo',description='test',input_description='',output_description='',is_judge_ready=True))
+              db.flush()
+              tests = Path('problems/1110/tests')
+              tests.mkdir(parents=True)
+              for suffix in ['in','out']:
+                  (tests / ('1.' + suffix)).write_text('hello\n')
+              db.add(Submission(id=1,user_id=1,problem_id=1110,language='python',code='print(input())'))
+              db.flush()
+              db.add(JudgeJob(submission_id=1))
+          PY
+          for i in {1..30}; do
+            result=$(sudo -u ojweb psql -At -d ojdb -c 'SELECT result FROM submissions WHERE id=1')
+            if [[ "$result" == AC ]]; then break; fi
+            sleep 2
+          done
+          test "$result" = AC
+          sudo systemctl stop oj-judge
+          sudo oj backup
+          sudo oj check
+          sudo systemctl is-active oj-web oj-api
+          sudo oj stop
+      - name: Prepare disposable PostgreSQL test database
+        run: |
+          sudo -u postgres createuser "$(id -un)"
+          sudo -u postgres createdb -O "$(id -un)" oj_test
+          echo "OJ_TEST_DATABASE_URL=postgresql+psycopg2:///oj_test" >> "$GITHUB_ENV"
           echo "OJ_ISOLATE_LOCK_DIR=$RUNNER_TEMP/oj-isolate-locks" >> "$GITHUB_ENV"
-      - name: Check host Isolate judge
+          python3 -m venv "$RUNNER_TEMP/test-env"
+          "$RUNNER_TEMP/test-env/bin/pip" install -r requirements.txt pytest httpx
+      - name: Regressions with native Isolate and cgroup v2
         env:
-          OJ_TEST_DOCKER: '0'
           OJ_TEST_ISOLATE: '1'
-        run: python -m pytest -q tests/test_judge_regressions.py
-      - name: Compare Docker and Isolate
-        run: python -m tools.benchmark_judge | tee "$GITHUB_STEP_SUMMARY" judge-benchmark.md
-      - uses: actions/upload-artifact@v4
-        with:
-          name: judge-benchmark
-          path: judge-benchmark.md
-      - name: Check that judge containers were removed
-        if: always()
         run: |
-          test -z "$(docker ps -aq --filter name=oj-run-)"
-          test -z "$(docker volume ls -q --filter name=oj-build-)"
+          "$RUNNER_TEMP/test-env/bin/python" -m pytest -q
+          node --test tests/site_appearance_browser.test.cjs
+      - name: Service diagnostics on failure
+        if: failure()
+        run: |
+          sudo journalctl -u oj-web -u oj-api -u oj-judge -u isolate --no-pager -n 70
+          sudo -u ojweb psql -d ojdb -c 'SELECT result, left(detail, 500) FROM submissions' || true

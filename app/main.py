@@ -7,7 +7,6 @@ import html
 import csv
 import io
 import shutil
-import subprocess
 import zipfile
 import uuid
 import time
@@ -37,7 +36,9 @@ from app.site_appearance import (
     THEMES, COLOR_MODES, appearance_snapshot, appearance_form,
     validate_appearance, save_appearance,
 )
-from app.judge import judge_python, judge_code, normalize_language, language_label, SUPPORTED_LANGUAGES, effective_time_limit_for_language
+from app.cases import case_lock
+from app.queue import expired_filter, recover_expired
+from app.languages import normalize_language, language_label, SUPPORTED_LANGUAGES, effective_time_limit_for_language
 from app.services.domain import (
     create_contest_with_problems,
     create_group_contest as service_create_group_contest,
@@ -858,7 +859,7 @@ seed_default_algorithm_tags()
 
 
 app = FastAPI(title="Online Judge Contest MVP")
-app.mount("/static", StaticFiles(directory="app/static"), name="static")
+app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 Path("uploads/editorials").mkdir(parents=True, exist_ok=True)
 Path("uploads/school_group_requests").mkdir(parents=True, exist_ok=True)
 Path("uploads/profile_assets").mkdir(parents=True, exist_ok=True)
@@ -882,7 +883,7 @@ def site_appearance_context(request: Request) -> dict:
     return {"site_appearance": snapshot, "appearance_preview": False}
 
 
-templates = Jinja2Templates(directory="app/templates", context_processors=[site_appearance_context])
+templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"), context_processors=[site_appearance_context])
 
 
 def rich_text(value):
@@ -1225,11 +1226,12 @@ def write_problem_testcases(problem_id: int, cases: list[tuple[str, str]]) -> No
     tests_dir.mkdir(parents=True, exist_ok=True)
     if not cases:
         raise ValueError("테스트 케이스는 1개 이상 필요합니다.")
-    for old_file in tests_dir.glob("*"):
-        old_file.unlink()
-    for index, (input_data, output_data) in enumerate(cases, start=1):
-        (tests_dir / f"{index}.in").write_text((input_data or "") + "\n", encoding="utf-8")
-        (tests_dir / f"{index}.out").write_text((output_data or "") + "\n", encoding="utf-8")
+    with case_lock(tests_dir, write=True):
+        for old_file in tests_dir.glob("*"):
+            old_file.unlink()
+        for index, (input_data, output_data) in enumerate(cases, start=1):
+            (tests_dir / f"{index}.in").write_text((input_data or "") + "\n", encoding="utf-8")
+            (tests_dir / f"{index}.out").write_text((output_data or "") + "\n", encoding="utf-8")
 
 
 def append_problem_testcase(problem_id: int, input_data: str, output_data: str) -> None:
@@ -1422,11 +1424,7 @@ def save_problem_files(problem_id, title, description, input_description, output
     if not input_blocks:
         raise ValueError("테스트 케이스는 1개 이상 필요합니다.")
 
-    for old_file in tests_dir.glob("*"):
-        old_file.unlink()
-    for index, (input_data, output_data) in enumerate(zip(input_blocks, output_blocks), start=1):
-        (tests_dir / f"{index}.in").write_text(input_data + "\n", encoding="utf-8")
-        (tests_dir / f"{index}.out").write_text(output_data + "\n", encoding="utf-8")
+    write_problem_testcases(problem_id, list(zip(input_blocks, output_blocks)))
 
 
 def contest_status(contest: Contest) -> str:
@@ -1875,17 +1873,6 @@ def zip_response(filename: str, buffer: io.BytesIO) -> StreamingResponse:
 
 
 
-def safe_judge_python(problem: Problem, code: str) -> tuple[str, str, int, int]:
-    """채점 함수 예외가 서버 500으로 번지지 않도록 막는 안전 래퍼."""
-    try:
-        return judge_code(problem.id, code, "python", problem_effective_time_limit(problem, "python"), problem.memory_limit)
-    except FileNotFoundError as exc:
-        # Docker가 설치되지 않았거나 실행 경로에 없을 때
-        return "SE", f"채점 환경 오류입니다. Docker 실행 여부를 확인하세요.\n{exc}", 0, 0
-    except Exception as exc:
-        return "SE", f"채점 중 서버 오류가 발생했습니다.\n{type(exc).__name__}: {exc}", 0, 0
-
-
 def validate_submission_payload(language: str, code: str) -> None:
     language = normalize_language(language)
     if language not in SUPPORTED_LANGUAGES:
@@ -2031,7 +2018,7 @@ def enqueue_submission(submission: Submission, reason: str = "채점 대기 중�
 
 
 def rejudge_submission(submission: Submission, db: Session | None = None) -> None:
-    # Docker worker가 비동기 judge_jobs 큐에서 다시 채점하도록 대기열에 넣는다.
+    # 원격 워커가 비동기 judge_jobs 큐에서 다시 채점하도록 대기열에 넣는다.
     enqueue_submission(submission, "재채점 대기 중입니다.", db=db, job_type="rejudge")
 
 
@@ -3437,42 +3424,10 @@ def submission_detail(submission_id: int, request: Request, db: Session = Depend
 
 
 def requeue_stuck_judging_submissions(db: Session, minutes: int = 10, actor: str = "system") -> int:
-    cutoff = utc_now() - timedelta(minutes=minutes)
-    running_jobs = (
-        db.query(JudgeJob)
-        .filter(JudgeJob.status == "RUNNING")
-        .filter(JudgeJob.started_at.isnot(None))
-        .filter(JudgeJob.started_at < cutoff)
-        .all()
-    )
-    count = 0
-    seen_submission_ids: set[int] = set()
-    for job in running_jobs:
-        if job.submission_id in seen_submission_ids:
-            continue
-        seen_submission_ids.add(job.submission_id)
-        submission = db.query(Submission).filter(Submission.id == job.submission_id).with_for_update().populate_existing().first()
-        db.refresh(job, with_for_update=True)
-        if job.status != "RUNNING":
-            continue
-        job.status = "FAILED"
-        job.finished_at = utc_now()
-        job.error_message = "stuck job auto requeued"
-        if submission is None:
-            continue
-        if submission.judge_status != "JUDGING":
-            continue
-        submission.judge_status = "PENDING"
-        submission.result = "WAITING"
-        submission.detail = "멈춘 채점으로 감지되어 자동으로 다시 대기열에 등록되었습니다."
-        db.add(JudgeJob(submission_id=submission.id, job_type="rejudge", status="QUEUED", priority=judge_priority_for_submission(db, submission), created_at=utc_now()))
-        db.add(JudgeLog(submission_id=submission.id, worker_name=actor, event="auto_requeue", message="stuck RUNNING judge job automatically requeued", created_at=utc_now()))
-        count += 1
+    count = recover_expired(db, utc_now(), minutes, actor)
     if count:
         db.commit()
     return count
-
-
 
 
 def requeue_failed_judge_jobs(db: Session, actor: str = "admin") -> int:
@@ -3527,14 +3482,7 @@ def cancel_single_judge_job(db: Session, job_id: int, actor: str = "admin") -> b
     return True
 
 def count_stuck_running_judge_jobs(db: Session, minutes: int = 10) -> int:
-    cutoff = utc_now() - timedelta(minutes=minutes)
-    return (
-        db.query(JudgeJob)
-        .filter(JudgeJob.status == "RUNNING")
-        .filter(JudgeJob.started_at.isnot(None))
-        .filter(JudgeJob.started_at < cutoff)
-        .count()
-    )
+    return db.query(JudgeJob).filter(expired_filter(utc_now(), minutes)).count()
 
 
 def submission_status_payload(submission: Submission, detail_visible: bool = False) -> dict:
@@ -3829,27 +3777,6 @@ def admin_system_status(request: Request, db: Session = Depends(get_db)):
         db_ok = False
         db_error = f"{exc.__class__.__name__}: {exc}"
 
-    docker_ok = False
-    docker_message = "docker 명령을 찾을 수 없습니다."
-    if shutil.which("docker"):
-        try:
-            result = subprocess.run(["docker", "--version"], capture_output=True, text=True, timeout=3)
-            docker_ok = result.returncode == 0
-            docker_message = (result.stdout or result.stderr).strip()
-        except Exception as exc:
-            docker_message = f"{exc.__class__.__name__}: {exc}"
-
-    images = []
-    if docker_ok:
-        for image in sorted({cfg["image"] for cfg in SUPPORTED_LANGUAGES.values()}):
-            found = False
-            try:
-                result = subprocess.run(["docker", "image", "inspect", image], capture_output=True, text=True, timeout=5)
-                found = result.returncode == 0
-            except Exception:
-                found = False
-            images.append({"name": image, "found": found})
-
     pending = db.query(Submission).filter(Submission.judge_status == "PENDING").count()
     judging = db.query(Submission).filter(Submission.judge_status == "JUDGING").count()
     queued_jobs = db.query(JudgeJob).filter(JudgeJob.status == "QUEUED").count()
@@ -3859,7 +3786,7 @@ def admin_system_status(request: Request, db: Session = Depends(get_db)):
     recent_logs = db.query(JudgeLog).order_by(JudgeLog.id.desc()).limit(20).all()
     return templates.TemplateResponse("system_status.html", {
         "request": request, "user": user, "db_ok": db_ok, "db_error": db_error,
-        "docker_ok": docker_ok, "docker_message": docker_message, "images": images,
+        "active_workers": _active_worker_count(db),
         "pending": pending, "judging": judging, "recent_se": recent_se, "recent_logs": recent_logs,
     })
 
@@ -4144,12 +4071,10 @@ def collect_system_checks(db: Session) -> dict:
     recent_24h = utc_now() - timedelta(hours=24)
     heartbeat_cutoff = utc_now() - timedelta(minutes=2)
     recent_heartbeats = db.query(JudgeLog).filter(JudgeLog.event == "heartbeat", JudgeLog.created_at >= heartbeat_cutoff).all()
-    docker_cli_found = shutil.which("docker") is not None
     active_worker_count = len({log.worker_name for log in recent_heartbeats})
     operational_checks = {
         "db_connection": "OK",
         "problems_dir_exists": Path("problems").exists(),
-        "docker_cli_found": docker_cli_found,
         "active_worker_count": active_worker_count,
         "queued_jobs": queued_jobs,
         "running_jobs": running_jobs,
@@ -4170,8 +4095,6 @@ def collect_system_checks(db: Session) -> dict:
         warnings.append(f"존재하지 않는 문제를 가리키는 제출 {broken_submission_problem_links}개")
     if group_contests_without_contest:
         warnings.append(f"대회 정보가 없는 그룹 대회 연결 {group_contests_without_contest}개")
-    if not docker_cli_found:
-        warnings.append("docker CLI를 찾지 못했습니다. 실제 채점 worker가 실패할 수 있습니다.")
     if active_worker_count == 0:
         warnings.append("최근 2분 안에 heartbeat를 보낸 채점 worker가 없습니다.")
 

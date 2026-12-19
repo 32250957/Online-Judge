@@ -1,7 +1,6 @@
 """Basic regression/health checks for the OJ project.
 
-Run inside the web container after docker compose up:
-    docker compose exec web python tools/regression_check.py
+Run from the web data directory via sudo oj check.
 
 This script checks DB connectivity, important columns, problem test files,
 and a few high-risk links touched by recent group/contest/admin patches.
@@ -20,7 +19,7 @@ from app.models import Problem, ContestProblem, Submission, GroupContest  # noqa
 
 
 def problem_dir(problem_id: int) -> Path:
-    return ROOT / "problems" / str(problem_id)
+    return Path("problems") / str(problem_id)
 
 
 def get_columns(db, table_name: str) -> set[str]:

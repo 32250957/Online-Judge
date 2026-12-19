@@ -363,6 +363,8 @@ class JudgeJob(Base):
     error_message = Column(Text, nullable=False, default="")
     created_at = Column(DateTime(timezone=False), server_default=func.now())
     started_at = Column(DateTime(timezone=False), nullable=True)
+    lease_until = Column(DateTime(timezone=False), nullable=True, index=True)
+    lease_token = Column(String(64), nullable=True)
     finished_at = Column(DateTime(timezone=False), nullable=True)
 
     submission = relationship("Submission")

@@ -1,80 +1,76 @@
-import tempfile
-import unittest
+import io
+import json
 from pathlib import Path
-from unittest.mock import patch
+import zipfile
+import pytest
 
 from tools import oj_ops as ops
 
 
-class OperationsTest(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        store = Path(tmp.name) / "store"
-        root = Path(tmp.name) / "repo"
-        for name in (*ops.DATA, "backups"):
-            (root / name).mkdir(parents=True)
-        store.mkdir()
-        self.env = b"POSTGRES_PASSWORD='a b#c'\n"
-        (root / ".env").write_bytes(self.env)
-        (root / "uploads" / "해설.pdf").write_bytes(b"editorial")
-        (root / "problems" / "1110").mkdir()
-        (root / "backups" / "old.zip").write_bytes(b"old")
-        patcher = patch.multiple(ops, ROOT=root, STORE=store, LIVE=store / "live", ENV=root / ".env")
-        patcher.start()
-        self.addCleanup(patcher.stop)
+def test_verify_aws_and_native_snapshots(tmp_path):
+    for name in ops.DATA:
+        (tmp_path / name).mkdir()
+    (tmp_path / "uploads/해설.pdf").write_bytes(b"test")
+    for version, names in [(2, ["database.dump"]), (1, ["database.dump", ".env"])]:
+        for name in names:
+            (tmp_path / name).write_bytes(b"private")
+        record = dict(version=version, files=ops.inventory(tmp_path, (*ops.DATA, *names)))
+        (tmp_path / "manifest.json").write_text(json.dumps(record))
+        ops.verify(tmp_path)
+        (tmp_path / "database.dump").write_bytes(b"damaged")
+        with pytest.raises(RuntimeError, match="checksum"):
+            ops.verify(tmp_path)
 
-    def snapshot(self):
-        def fake(*args, **kwargs):
-            if "pg_dump" in args:
-                kwargs["stdout"].write(b"test database")
 
-        with patch.object(ops, "compose", side_effect=fake):
-            return ops.snapshot(ops.ROOT, "test")
+def test_backup_excludes_env_and_rejects_links(tmp_path, monkeypatch):
+    for name in ops.DATA:
+        (tmp_path / name).mkdir()
+    (tmp_path / ".env").write_text("secret")
 
-    def test_copy_and_detect_tampering(self):
-        folder = self.snapshot()
-        with patch.object(ops, "configuration", return_value=ops.LIVE):
-            ops.separate(folder)
-        self.assertTrue(ops.ENV.read_bytes().startswith(self.env))
-        self.assertEqual(ops.ENV.stat().st_mode & 0o777, 0o600)
-        for name in (*ops.DATA, "backups"):
-            self.assertEqual(ops.inventory(ops.ROOT, [name]), ops.inventory(ops.LIVE, [name]))
-        (folder / "database.dump").write_bytes(b"corrupt")
-        with self.assertRaisesRegex(RuntimeError, "checksum"):
-            ops.verify(folder)
+    def pg(cmd, **kw):
+        if cmd[0] == "pg_dump":
+            kw["stdout"].write(b"test")
 
-    def test_config_failure_keeps_original(self):
-        folder = self.snapshot()
-        with patch.object(ops, "configuration", return_value=ops.ROOT):
-            with self.assertRaises(RuntimeError):
-                ops.separate(folder)
-        self.assertEqual(self.env, ops.ENV.read_bytes())
-        with self.assertRaises(RuntimeError):
-            ops.separate(folder)
+    monkeypatch.setattr(ops.subprocess, "run", pg)
+    folder = ops.snapshot(tmp_path)
+    assert not (folder / ".env").exists()
+    (tmp_path / "uploads/outside").symlink_to(tmp_path / ".env")
+    with pytest.raises(RuntimeError, match="symlink"):
+        ops.snapshot(tmp_path)
 
-    def test_refuse_symlinks_and_existing_settings(self):
-        (ops.ROOT / "uploads" / "outside").symlink_to(ops.ENV)
-        with self.assertRaisesRegex(RuntimeError, "symlink"):
-            self.snapshot()
-        with self.assertRaises(RuntimeError):
-            ops.updated_env(b"export OJ_DATA_ROOT = /existing")
 
-    def test_failed_backup_starts_only_original_containers(self):
-        with patch.object(ops, "check", return_value=(ops.ROOT, "db", {"1110"}, [])), \
-                patch.object(ops, "idle", return_value=True), \
-                patch.object(ops, "output", side_effect=["web-id", "a\nb\nc\nd", ""]), \
-                patch.object(ops, "compose") as compose, \
-                patch.object(ops, "snapshot", side_effect=OSError("disk full")), \
-                patch.object(ops.subprocess, "run") as run:
-            with self.assertRaises(OSError):
-                ops.maintain("backup")
-            run.assert_called_once_with([*ops.DOCKER, "start", "web-id", "a", "b", "c", "d"], check=True)
-            self.assertEqual([c.args[0] for c in compose.call_args_list], ["stop", "stop"])
+def test_legacy_admin_zip_first_import(db, app_main):
+    if db.bind.dialect.name != "postgresql":
+        pytest.skip("PostgreSQL required")
+    from app.models import User, Problem, JudgeJob
 
-    def test_busy_queue_does_not_stop_services(self):
-        with patch.object(ops, "check", return_value=(ops.ROOT, "db", {"1110"}, [])), \
-                patch.object(ops, "idle", return_value=False), patch.object(ops, "compose") as compose:
-            with self.assertRaisesRegex(RuntimeError, "queue"):
-                ops.maintain("backup")
-            compose.assert_not_called()
+    Path("uploads").mkdir()
+    Path("uploads/notice.txt").write_text("editorial")
+    app_main.write_problem_testcases(1110, [("2", "2")])
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as z:
+        z.writestr("manifest.json", json.dumps({"type": "online_judge_full_backup"}))
+        for model in app_main.BACKUP_MODEL_LIST:
+            rows = []
+            if model is User:
+                rows = [dict(id=1, username="owner", password_hash="unused", is_admin=True)]
+            elif model is Problem:
+                rows = [dict(id=1110, title="private", description="", input_description="",
+                             output_description="", is_judge_ready=True, is_public=False)]
+            elif model is app_main.Submission:
+                rows = [dict(id=1, user_id=1, problem_id=1110, language="python", code="print(2)",
+                             result="AC", judge_status="DONE")]
+            elif model is JudgeJob:
+                rows = [dict(id=1, submission_id=1, status="DONE")]
+            z.writestr(f"db/{model.__tablename__}.json", json.dumps(rows))
+        for name in ops.DATA:
+            for p in Path(name).rglob("*"):
+                if p.is_file():
+                    z.write(p)
+                    p.unlink()
+    ops.import_zip(io.BytesIO(data.getvalue()))
+    assert db.get(Problem, 1110).is_public is False
+    assert db.get(JudgeJob, 1).lease_until is None
+    assert Path("uploads/notice.txt").read_text() == "editorial"
+    with pytest.raises(RuntimeError, match="new database"):
+        ops.import_zip(io.BytesIO(data.getvalue()))

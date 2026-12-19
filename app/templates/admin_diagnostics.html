@@ -19,7 +19,6 @@
         <tbody>
             <tr><th>DB 연결</th><td><span class="badge badge-ok">{{ checks.operational_checks.db_connection }}</span></td></tr>
             <tr><th>problems 폴더</th><td>{% if checks.operational_checks.problems_dir_exists %}<span class="badge badge-ok">존재</span>{% else %}<span class="badge badge-danger">없음</span>{% endif %}</td></tr>
-            <tr><th>Docker CLI</th><td>{% if checks.operational_checks.docker_cli_found %}<span class="badge badge-ok">감지됨</span>{% else %}<span class="badge badge-danger">감지 실패</span>{% endif %}</td></tr>
             <tr><th>최근 활성 worker</th><td>{{ checks.operational_checks.active_worker_count }}개</td></tr>
             <tr><th>큐 상태</th><td>대기 {{ checks.operational_checks.queued_jobs }} / 실행 {{ checks.operational_checks.running_jobs }} / 실패 {{ checks.operational_checks.failed_jobs }} / 멈춤 의심 {{ checks.operational_checks.stuck_jobs }}</td></tr>
             <tr><th>테스트케이스 경고 문제</th><td>{{ checks.operational_checks.problem_file_warning_count }}개</td></tr>
