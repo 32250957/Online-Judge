@@ -70,7 +70,7 @@
 
 <div class="box danger-box">
     <h3>제출 번호 기준 재채점</h3>
-    <p class="hint">워커나 Docker 이미지 문제가 발생한 시점 이후의 제출을 한 번에 다시 채점할 때 사용합니다. 입력한 제출 번호를 포함하여 이후 제출을 재채점합니다.</p>
+    <p class="hint">원격 워커나 채점 환경 문제가 발생한 시점 이후의 제출을 한 번에 다시 채점할 때 사용합니다. 입력한 제출 번호를 포함하여 이후 제출을 재채점합니다.</p>
     <form method="post" action="/admin/submissions/rejudge-after" onsubmit="return confirmDanger(this, '재채점하겠습니다', '입력한 제출 번호를 포함하여 이후 모든 제출을 재채점 큐에 넣습니다.');">
         <label>시작 제출 번호</label>
         <input type="number" name="start_submission_id" min="1" required placeholder="예: 1520">

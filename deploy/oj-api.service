@@ -1,0 +1,20 @@
+[Unit]
+Description=Online Judge private judge API
+After=postgresql.service
+Requires=postgresql.service
+
+[Service]
+User=ojweb
+WorkingDirectory=/var/lib/oj/web
+EnvironmentFile=/etc/oj/api.env
+ExecStart=/opt/oj/venv/bin/uvicorn --app-dir /opt/oj/web app.judge_api:app --host ${OJ_API_HOST} --port 9443 --ssl-keyfile /etc/oj/api.key --ssl-certfile /etc/oj/api.crt --no-access-log
+Restart=on-failure
+RestartSec=4
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

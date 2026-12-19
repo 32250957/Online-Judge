@@ -1,0 +1,21 @@
+[Unit]
+Description=Online Judge public application
+After=postgresql.service
+Requires=postgresql.service
+
+[Service]
+User=ojweb
+WorkingDirectory=/var/lib/oj/web
+EnvironmentFile=/etc/oj/web.env
+ExecStart=/opt/oj/venv/bin/uvicorn --app-dir /opt/oj/web app.main:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=4
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/oj/web
+
+[Install]
+WantedBy=multi-user.target

@@ -1,4 +1,4 @@
-"""Compare judge execution backends with the same synthetic batch on one host."""
+"""Measure an Isolate batch on one host."""
 
 from __future__ import annotations
 
@@ -24,7 +24,6 @@ PROGRAMS = {
 
 def run_worker(workdir, backend, box_id, languages, queued_at):
     os.chdir(workdir)
-    os.environ["OJ_JUDGE_BACKEND"] = backend
     os.environ["OJ_ISOLATE_BOX_ID"] = str(box_id)
     timings = []
     for language in languages:
@@ -60,7 +59,6 @@ def main():
     parser.add_argument("--cases", type=int, default=8)
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--box-id", type=int, default=20, help="First of the reserved Isolate box IDs")
-    parser.add_argument("--backends", nargs="+", choices=("docker", "isolate"), default=["docker", "isolate"])
     args = parser.parse_args()
     if not 1 <= args.workers <= args.submissions or args.cases < 1 or args.box_id < 0:
         parser.error("Use positive submission and case counts, 1 to submissions workers, and a nonnegative box ID.")
@@ -74,9 +72,8 @@ def main():
         print(f"{args.submissions} submissions, {args.cases} cases each, {args.workers} workers. Seconds.", flush=True)
         print("| Backend | Batch | p95 queue wait | p95 judging | p95 end-to-end |", flush=True)
         print("| --- | ---: | ---: | ---: | ---: |", flush=True)
-        for backend in args.backends:
-            results = benchmark(workdir, backend, args.submissions, args.workers, args.box_id)
-            print("| " + " | ".join([backend, *(f"{value:.3f}" for value in results)]) + " |", flush=True)
+        results = benchmark(workdir, "isolate", args.submissions, args.workers, args.box_id)
+        print("| isolate | " + " | ".join(f"{value:.3f}" for value in results) + " |", flush=True)
 
 
 if __name__ == "__main__":

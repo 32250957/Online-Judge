@@ -1,37 +1,48 @@
-# 채점 실행 방식
+# 원격 채점
 
-Docker Compose로 배포하면 Docker 워커가 실행된다. C, C++, Java는 격리된 컴파일 컨테이너에서 제출당 한 번 빌드한다. 각 테스트케이스는 새 컨테이너에서 읽기 전용 빌드 볼륨을 사용한다. Python은 케이스마다 소스와 표준 입력으로 실행한다. 채점 후에는 임시 컨테이너와 빌드 볼륨을 정리한다.
+웹 VM만 PostgreSQL의 judge_jobs를 변경한다. 공개 앱은 작업을 등록하고 관리한다.
+같은 VM의 별도 FastAPI 앱(app.judge_api)은 사설 주소의 HTTPS 9443에서만 실행한다.
+워커는 HTTPS 서버 인증서를 확인하고 32바이트 난수로 발급한 Bearer 토큰을 제시한다.
+공개 앱과 Nginx에는 아래 경로를 등록하지 않는다.
 
-## Isolate 워커
-
-Isolate 워커는 전용 Linux VM의 일반 사용자 서비스로 실행한다. 다음 구성은 Ubuntu 24.04와 [IOI Isolate 2.7](https://github.com/ioi/isolate/tree/v2.7)을 기준으로 한다.
-
-- 호스트에 cgroup v2, GCC 13, G++ 13, OpenJDK 17, Python 3을 설치한다. Isolate를 설치하고 공식 `isolate.service`를 활성화한다. 설정 파일의 sandbox UID/GID 범위를 다른 서비스 계정과 겹치지 않게 할당한다.
-- Isolate의 `box_root`에는 용량을 제한한 전용 파일시스템 또는 tmpfs를 사용한다. 동시에 실행할 워커 수와 컴파일 작업의 최대 저장량을 고려해 크기를 정한다.
-- 이 저장소와 일치하는 문제 파일을 워커 VM에 배치한다. 웹 서버에서 테스트케이스를 바꾸면 워커에도 같은 파일을 배포한다. 워커가 접속할 수 있는 사설 주소로 PostgreSQL을 제공한다.
-- 저장소 루트에서 프로젝트의 Python 가상환경으로 `python worker.py`를 실행한다. 배포 서비스의 환경에 아래 값을 주입한다.
-
-| 환경변수 | 값 |
+| 요청 | 역할 |
 | --- | --- |
-| `OJ_JUDGE_BACKEND` | `isolate` |
-| `DATABASE_URL` | 워커가 접속할 PostgreSQL 주소 |
-| `OJ_WORKER_NAME` | 워커별 고유 이름 |
-| `OJ_WORKER_JOB_TYPES` | 일반 채점 `judge`, 재채점 `rejudge` |
-| `OJ_ISOLATE_BOX_ID` | 같은 VM의 각 워커에 할당한 고유 박스 번호 |
-| `OJ_ISOLATE_LOCK_DIR` | 워커 전용 공유 잠금 디렉터리. 기본값 `/var/lib/online-judge/isolate-locks` |
-| `OJ_ISOLATE_PYTHON` | 샌드박스의 Python 경로. 기본값 `/usr/bin/python3` |
-| `OJ_ISOLATE_JAVA_HOME` | 샌드박스의 JDK 17 경로. 기본값은 `/usr/lib/jvm/java-17-openjdk-*` 탐색 |
+| POST /v1/claim | 우선순위와 등록 순서로 대기 중인 한 건을 배정한다. 없으면 null을 반환한다. |
+| POST /v1/heartbeat | 워커 상태를 기록한다. 작업 번호와 임대 토큰이 있으면 해당 작업을 갱신한다. |
+| POST /v1/result | 소유권을 확인한 후 제출과 작업을 한 트랜잭션으로 완료한다. 만료·취소·재채점·중복 결과는 409로 거부한다. |
 
-워커들은 동일한 OS 사용자와 잠금 경로를 사용한다. 잠금 디렉터리는 그 사용자 소유의 `0700`으로 생성한다. 런타임은 Isolate의 읽기 전용 시스템 경로에 설치한다. Isolate는 케이스마다 작업 디렉터리를 새로 초기화하고 벽시계 시간과 cgroup 전체 메모리를 기록한다. 채점 제한에 가까운 문제와 Java 제출은 전환 전에 판정을 대조한다.
+워커는 1초 간격으로 작업을 요청하고 25초마다 상태를 보고한다. API는 제출 행을 먼저 잠근 뒤
+작업을 배정한다. 임대 기간은 120초이며 작업마다 새로운 토큰을 생성한다. 다음 작업 요청이나
+관리자 복구 시 만료된 건을 원래 종류와 우선순위로 재배정한다. 세 번째 만료 시 SE로 기록한다.
+모든 워커가 꺼져 있으면 다음 워커 접속 전까지 채점은 대기한다.
 
-전환할 때는 운영 DB를 사용하는 워커의 작업을 비운 뒤 해당 Docker 워커를 중지하고 준비된 Isolate 워커를 시작한다. Isolate 중지 후 기존 Compose 워커를 다시 시작하면 Docker 방식으로 돌아간다. 웹과 DB의 Compose 서비스는 그대로 사용한다.
+## 테스트 데이터
 
-## 성능 비교
+배정 시 해당 문제의 테스트만 파일 잠금 아래 숫자 순으로 읽어 코드·언어·시간·메모리와 함께 전송한다.
+워커에서 원본 경로에 접근하지 않으며 처리 후 다음 작업으로 넘어간다. 테스트 수정은 다음 배정부터
+반영되므로 기존 제출에 적용하려면 재채점한다. 작업당 테스트는 UTF-8 입출력 합계 32 MiB 및 10,000쌍
+이내여야 한다. 매 제출마다 전송하므로 대용량 대회 운영 전에는 용량과 네트워크 비용을 확인한다.
 
-두 백엔드를 사용할 수 있는 한 Linux 머신에서 실행한다. 운영 워커와 박스 번호가 겹치지 않게 지정한다.
+## 실행 환경
 
-```sh
-python -m tools.benchmark_judge --submissions 36 --cases 8 --workers 3 --box-id 20
+워커는 기본 한 프로세스이며 일반·재채점을 순차 실행한다. Ubuntu 24.04에서 GCC/G++ 13,
+OpenJDK 17, Python 3과 IOI Isolate를 사용한다. C, C++, Java는 제출당 한 번 컴파일하고
+생성한 파일을 테스트마다 새로 준비한 샌드박스에 읽기 전용으로 연결한다. 일반 호스트에서
+제출 코드를 직접 실행하는 대체 경로는 없다. 기존 언어별 시간 보정과 벽시계 시간 판정을 유지한다.
+
+| /etc/oj/judge.env 설정 | 기본값 또는 용도 |
+| --- | --- |
+| OJ_WORKER_NAME | judge-1 |
+| OJ_WORKER_JOB_TYPES | judge,rejudge |
+| OJ_ISOLATE_BOX_ID | 0. 같은 호스트의 각 워커는 다른 번호를 사용한다. |
+| OJ_JUDGE_API_URL | 웹 VM의 사설 HTTPS 주소 |
+| OJ_JUDGE_CA | 등록한 서버 인증서 경로 |
+| OJ_WORKER_TOKEN | 채점 전용 비밀 값 |
+
+신규 VM에서 운영 전 Python, C, C++, Java로 동일한 문제의 판정을 확인한다. 저사양 VM에서
+빌드 메모리와 벽시계 시간이 실제 제한에 미치는 영향을 측정한다. 운영 워커가 사용하지 않는
+박스 번호를 골라 저장소 루트에서 다음과 같이 합성 테스트를 할 수 있다.
+
+```bash
+sudo -u ojjudge env OJ_ISOLATE_LOCK_DIR=/var/lib/oj/judge/locks python3 -m tools.benchmark_judge --workers 1 --box-id 20
 ```
-
-벤치마크는 임시 테스트케이스와 네 언어의 소규모 프로그램을 사용한다. 가상 대기열이 모두 비는 시간, p95 대기 시간, p95 실제 채점 시간, 제출부터 판정까지의 p95를 기록한다. 운영 DB에는 연결하지 않는다. CI의 Python은 Docker 이미지와 다른 버전일 수 있다. 운영 성능을 비교할 때는 런타임 버전과 하드웨어를 맞추고 실제 문제 구성으로 다시 측정한다.

@@ -1,0 +1,21 @@
+[Unit]
+Description=Online Judge remote Isolate worker
+Requires=isolate.service var-local-lib-isolate.mount
+After=var-local-lib-isolate.mount isolate.service network-online.target
+Wants=network-online.target
+
+[Service]
+User=ojjudge
+WorkingDirectory=/var/lib/oj/judge
+EnvironmentFile=/etc/oj/judge.env
+Environment=OJ_ISOLATE_LOCK_DIR=/var/lib/oj/judge/locks
+ExecStart=/usr/bin/python3 -B /opt/oj/judge/worker.py
+Restart=always
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=150
+# Isolate needs its installed setuid helper. Do not set NoNewPrivileges here.
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target

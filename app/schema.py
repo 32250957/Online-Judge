@@ -26,6 +26,7 @@ DATETIME_COLUMNS = [
 
 
 POSTGRES_INDEX_MIGRATIONS = [
+    "CREATE INDEX IF NOT EXISTS ix_judge_jobs_lease_until ON judge_jobs (lease_until)",
     "CREATE INDEX IF NOT EXISTS ix_submissions_contest_id_id ON submissions (contest_id, id)",
     "CREATE INDEX IF NOT EXISTS ix_submissions_user_problem_contest ON submissions (user_id, problem_id, contest_id)",
     "CREATE INDEX IF NOT EXISTS ix_submissions_result ON submissions (result)",
@@ -44,6 +45,8 @@ POSTGRES_INDEX_MIGRATIONS = [
 ]
 
 POSTGRES_COLUMN_MIGRATIONS = [
+    "ALTER TABLE judge_jobs ADD COLUMN IF NOT EXISTS lease_until TIMESTAMP WITHOUT TIME ZONE",
+    "ALTER TABLE judge_jobs ADD COLUMN IF NOT EXISTS lease_token VARCHAR(64)",
     "ALTER TABLE problems ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT TRUE",
     "ALTER TABLE problems ADD COLUMN IF NOT EXISTS force_private_submission BOOLEAN NOT NULL DEFAULT FALSE",
     "ALTER TABLE problems ADD COLUMN IF NOT EXISTS is_judge_ready BOOLEAN NOT NULL DEFAULT TRUE",
@@ -136,7 +139,7 @@ KNOWN_TABLE_COLUMNS = {
     "board_posts": {"id", "display_number", "board_scope", "board_type", "group_id", "author_id", "title", "content", "is_pinned", "created_at", "updated_at"},
     "problems": {"id", "title", "description", "input_description", "output_description", "time_limit", "memory_limit", "python_time_limit", "c_time_limit", "cpp_time_limit", "java_time_limit", "is_contest_only", "is_public", "force_private_submission", "is_judge_ready", "difficulty", "tier", "judge_priority", "tags", "source", "problem_author", "error_finder", "typo_finder", "allowed_languages", "origin_type", "origin_group_id", "origin_contest_id", "review_status", "display_code"},
     "algorithm_tags": {"id", "key", "name", "description", "is_active", "order_index", "created_at"},
-    "judge_jobs": {"id", "submission_id", "job_type", "status", "priority", "attempts", "worker_name", "error_message", "created_at", "started_at", "finished_at"},
+    "judge_jobs": {"id", "submission_id", "job_type", "status", "priority", "attempts", "worker_name", "error_message", "created_at", "started_at", "finished_at", "lease_until", "lease_token"},
     "audit_logs": {"id", "actor_id", "actor_username", "action", "target_type", "target_id", "summary", "ip_address", "created_at"},
     "profile_assets": {"id", "asset_type", "title", "description", "image_url", "icon_text", "condition_type", "condition_problem_ids", "condition_value", "is_default", "is_active", "created_at"},
 }
@@ -193,8 +196,8 @@ def repair_serial_sequences(conn) -> None:
 def ensure_postgresql_schema(engine: Engine) -> None:
     """Create and patch the PostgreSQL schema used by the judge.
 
-    The project intentionally uses PostgreSQL only.  This helper keeps older
-    Docker volumes usable when columns were added during development.
+    The project intentionally uses PostgreSQL only. This helper keeps
+    existing databases usable when columns were added during development.
     """
     Base.metadata.create_all(bind=engine)
     with engine.begin() as conn:

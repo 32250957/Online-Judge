@@ -1,0 +1,47 @@
+#!/bin/bash
+set -euo pipefail
+[[ $EUID == 0 ]] || { echo 'Use sudo oj' >&2; exit 1; }
+exec 9>/run/oj-maintenance.lock
+flock -n 9 || { echo 'Another maintenance operation is active' >&2; exit 1; }
+if [[ -e /etc/oj/web.env ]]; then
+    units=(oj-web oj-api)
+else
+    units=(oj-judge)
+fi
+case ${1:-} in
+    start) systemctl enable --now "${units[@]}"; exit ;;
+    stop|restart|status) systemctl "$1" "${units[@]}"; exit ;;
+    logs) journalctl -n 80 -u "${units[0]}" -f; exit ;;
+esac
+[[ -e /etc/oj/web.env ]] || { echo 'Judge: start | stop | restart | status | logs' >&2; exit 1; }
+web() (
+    cd /var/lib/oj/web
+    runuser -u ojweb -- env -i HOME=/var/lib/oj/web PATH=/usr/bin:/bin \
+        PYTHONPATH=/opt/oj/web DATABASE_URL=postgresql+psycopg2:///ojdb OJ_DATA_ROOT=/var/lib/oj/web \
+        /opt/oj/venv/bin/python -BP "$@"
+)
+case ${1:-} in
+    check) web -m tools.regression_check ;;
+    verify) web -m tools.oj_ops verify "$(realpath -e "$2")" ;;
+    init|import)
+        if systemctl is-active --quiet oj-web oj-api; then
+            echo 'Stop the web application and API before initialization or import.' >&2
+            exit 1
+        fi
+        if [[ $1 == init ]]; then
+            web /opt/oj/web/init_db.py
+        else
+            web -m tools.oj_ops import < "${2:?Provide the admin backup ZIP}"
+        fi ;;
+    backup)
+        resume=()
+        for unit in "${units[@]}"; do
+            if systemctl is-active --quiet "$unit"; then resume+=("$unit"); fi
+        done
+        if (( ${#resume[@]} )); then
+            trap 'systemctl start "${resume[@]}"' EXIT
+            systemctl stop "${resume[@]}"
+        fi
+        web -m tools.oj_ops backup ;;
+    *) echo 'oj start | stop | status | restart | logs | check | import ZIP | backup | verify DIRECTORY' >&2; exit 1 ;;
+esac

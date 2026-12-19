@@ -121,37 +121,39 @@ def test_group_manager_cannot_attach_site_contest(db, app_main):
 
 
 def test_cancel_during_judge_discards_old_result(db, app_main, monkeypatch):
-    import worker
+    from app import queue
     user, problem = make_user(db), make_problem(db)
     submission = add_submission(db, user, problem, result="WAITING", judge_status="PENDING")
     job = app_main.enqueue_submission(submission, db=db)
     db.commit()
     job_id, submission_id = job.id, submission.id
-    def cancel(*args):
-        with SessionLocal() as other:
-            assert app_main.cancel_single_judge_job(other, job_id)
-        return "AC", "old result", 1, 1
-    monkeypatch.setattr(worker, "_judge_submission", cancel)
-    assert worker.judge_one(db)
+    app_main.write_problem_testcases(problem.id, [("1", "1")])
+    data = queue.claim(db, "test", ["judge"])
+    db.commit()
+    with SessionLocal() as other:
+        assert app_main.cancel_single_judge_job(other, job_id)
+    assert not queue.complete(db, "test", data["job_id"], data["lease"], "AC", "old result", 1, 1)
+    db.rollback()
     db.expire_all()
     assert db.get(JudgeJob, job_id).status == "CANCELED"
     assert db.get(Submission, submission_id).result == "SE"
 
 
 def test_rejudge_during_judge_keeps_new_job(db, app_main, monkeypatch):
-    import worker
+    from app import queue
     user, problem = make_user(db), make_problem(db)
     submission = add_submission(db, user, problem, result="WAITING", judge_status="PENDING")
     job = app_main.enqueue_submission(submission, db=db)
     db.commit()
     old_id, sid = job.id, submission.id
-    def requeue(*args):
-        with SessionLocal() as other:
-            app_main.enqueue_submission(other.get(Submission, sid), db=other, job_type="rejudge")
-            other.commit()
-        return "AC", "obsolete", 1, 1
-    monkeypatch.setattr(worker, "_judge_submission", requeue)
-    worker.judge_one(db)
+    app_main.write_problem_testcases(problem.id, [("1", "1")])
+    data = queue.claim(db, "test", ["judge"])
+    db.commit()
+    with SessionLocal() as other:
+        app_main.enqueue_submission(other.get(Submission, sid), db=other, job_type="rejudge")
+        other.commit()
+    assert not queue.complete(db, "test", data["job_id"], data["lease"], "AC", "old result", 1, 1)
+    db.rollback()
     db.expire_all()
     assert db.get(Submission, sid).result == "WAITING"
     assert db.get(JudgeJob, old_id).status == "CANCELED"

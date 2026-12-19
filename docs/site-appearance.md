@@ -24,12 +24,7 @@
 
 ## 기존 서버 업데이트
 
-병합 후 프로젝트 디렉터리에서:
-
-```bash
-git pull --ff-only
-docker compose up -d --build web
-```
+[운영 가이드](operations.md)의 업데이트 절차를 따릅니다.
 
 `web` 서비스 시작 시 기존 스키마 관리 절차가 `site_appearance` 테이블을 자동 생성합니다.
 기존 DB와 문제 파일은 그대로 사용하며 기본값은 **기본 디자인**입니다.
