@@ -1,5 +1,5 @@
 #!/bin/bash
-# Upgrade only the web files changed by this operations patch on a native VM.
+# Upgrade the GOJ web UI and web operations tools on a native web VM.
 set -Eeuo pipefail
 [[ $EUID == 0 && -f /etc/oj/web.env && -f /etc/oj/api.env &&
     ! -e /etc/oj/judge.env && $(hostname -s) != oj-judge ]] ||
@@ -47,7 +47,14 @@ rollback() {
     exit 1
 }
 trap rollback ERR
-for f in app/main.py app/templates/{base,home}.html app/static/{style.css,interactive-theme.js} tools/oj_ops.py; do
+web_files=(
+    app/static/{style.css,interactive-theme.js,goj.css,goj.js,winter.svg}
+    app/templates/partials/{cubes,goj}.html
+    app/templates/{contest_detail,contests,group_detail,group_practice_detail,groups}.html
+    app/templates/{base,home,index,problem,submissions}.html
+    app/main.py tools/oj_ops.py
+)
+for f in "${web_files[@]}"; do
     replace "$f" "/opt/oj/web/$f" 644
 done
 replace deploy/oj /usr/local/sbin/oj 755
@@ -57,6 +64,11 @@ done
 systemctl daemon-reload
 systemctl restart oj-web
 curl -fsS --max-time 10 --retry 10 --retry-connrefused --retry-delay 2 http://127.0.0.1:8000/login >/dev/null
+curl -fsS --max-time 10 http://127.0.0.1:8000/ -o "$saved/home-check.html"
+grep -q '/static/goj.css' "$saved/home-check.html"
+for asset in goj.css goj.js winter.svg; do
+    curl -fsS --max-time 10 "http://127.0.0.1:8000/static/$asset" >/dev/null
+done
 systemctl is-active --quiet oj-api
 trap - ERR
 exec 9>&-

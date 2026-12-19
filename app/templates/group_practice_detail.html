@@ -4,7 +4,11 @@
     <p><a href="/groups/{{ group.id }}#practice">← {{ group.name }} 연습 목록</a></p>
     <div class="post-header-row">
         <div>
-            <h2>{{ practice.title }}</h2>
+            <h1>{{ practice.title }}</h1>
+            {% for row in board if user and row.user.id == user.id and items %}
+            <div class="row post"><strong>내 진행도</strong><span>{{ row.solved_count }} / {{ items|length }}문제</span></div>
+            <div class="meter"><span style="width:{{ (100 * row.solved_count / (items|length))|round }}%"></span></div>
+            {% endfor %}
             {{ practice.description|rich_text }}
             <p class="hint">기간: {{ practice.start_time|plain_time if practice.start_time else '제한 없음' }} ~ {{ practice.end_time|plain_time if practice.end_time else '제한 없음' }}</p>
             <p class="hint">상태: {% if practice_is_closed(practice) %}종료{% elif practice_is_open(practice) %}진행 중{% else %}시작 전{% endif %}</p>

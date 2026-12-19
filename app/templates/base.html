@@ -2,9 +2,16 @@
 <html lang="ko">
 <head>
     <meta charset="UTF-8">
-    <title>Online Judge</title>
+    <title>GOJ · Geumyeom Online Judge</title>
+    <script>
+    try {
+        for (const key of ['light', 'slim']) {
+            document.documentElement.classList.toggle(key, localStorage.getItem('goj:' + key) === '1');
+        }
+    } catch {}
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="/static/style.css?v=worker_status_2">
+    <link rel="stylesheet" href="/static/goj.css?v=1">
     <link rel="stylesheet" href="/static/site-appearance.css?v=1">
     <script>
         window.MathJax = {
@@ -22,46 +29,74 @@
 <body class="interactive-theme{% if site_appearance.theme == 'pepero' %} event-theme event-pepero event-{{ site_appearance.color_mode }}{% if not site_appearance.motion_enabled %} event-still{% endif %}{% endif %}">
 {% include "partials/pepero_background.html" %}
 {% if appearance_preview %}<div class="appearance-preview-notice" role="status">디자인 미리보기 · 실제 사이트에는 아직 적용되지 않습니다.</div>{% endif %}
-<div class="oj-bg" aria-hidden="true">
-    <div class="oj-bg-base"></div>
-    <div class="oj-bg-light oj-bg-light-main"></div>
-    <div class="oj-bg-light oj-bg-light-sub"></div>
-    <div class="oj-bg-orb orb-blue"></div>
-    <div class="oj-bg-orb orb-emerald"></div>
-    <div class="oj-bg-orb orb-purple"></div>
-    <div class="oj-bg-grid"></div>
-</div>
+{% from "partials/goj.html" import icon, bookmark %}
+{% set path = request.url.path.split('/')[1] %}
+{% set pages = [('', '홈', 'home'), ('problems','문제','problems'), ('submissions','채점 현황','status'), ('contests','대회','contest'), ('groups','그룹','group'), ('boards/all','게시판','board')] %}
+{% set current = {'boards':'boards/all', 'my-submissions':'submissions'}.get(path,path) %}
+{% set labels = dict(login='로그인',register='회원가입',admin='관리자',users='프로필',messages='메시지함',queue='채점 큐') %}
+<aside id="goj-menu" aria-label="주 메뉴"{% if appearance_preview %} inert{% endif %}>
+    <div class="brand">
+        <a href="/"><strong>GOJ</strong><span>Geumyeom Online Judge</span></a>
+        <button type="button" class="square fold" aria-label="메뉴 접기 또는 펼치기">{{ icon('side') }}</button>
+        <button type="button" class="mobile square" data-menu aria-label="메뉴 닫기">×</button>
+    </div>
+    <nav>
+        {% for url,label,key in pages %}
+        <a href="/{{ url }}" title="{{ label }}" aria-label="{{ label }}"{% if current == url %} class="now" aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span></a>
+        {% endfor %}
+    </nav>
+    <div class="pins">
+        <small>바로가기</small>
+        <a href="/problems?view=saved" title="저장한 문제" aria-label="저장한 문제">{{ icon('save') }}<span>저장한 문제</span></a>
+        {% if user %}
+        <a href="/my-submissions" title="내 제출" aria-label="내 제출">{{ icon('book') }}<span>내 제출</span></a>
+        {% if user.is_admin %}<a href="/admin" title="관리자" aria-label="관리자">{{ icon('side') }}<span>관리자</span></a>{% endif %}
+        {% endif %}
+    </div>
+    <div class="bottom">
+        {% if queue_status is defined %}
+        <div id="front-queue-card" data-worker-status class="sys{% if not queue_status.healthy %} worker-offline{% endif %}">
+            <i class="dot"></i><span data-worker-label>{% if queue_status.healthy %}채점 워커 {{ queue_status.active_workers }}개 활성{% else %}채점 워커 응답 없음{% endif %}</span>
+        </div>
+        {% endif %}
+        {% if user %}<a href="/queue" title="채점 큐" class="sys">{{ icon('status') }}<span>채점 큐{% if queue_status is defined %} · 대기 <b data-waiting-count>{{ queue_status.waiting.count }}개</b>{% endif %}</span></a>{% endif %}
+    </div>
+</aside>
+<button type="button" class="shade" data-menu{% if appearance_preview %} inert{% endif %} aria-label="메뉴 닫기"></button>
 <header{% if appearance_preview %} inert{% endif %}>
-    <div class="header-inner">
-        <h1><a href="/">Online Judge</a></h1>
-        <nav>
-            <a href="/">메인</a>
-            <a href="/problems">문제</a>
-            <a href="/boards/all">게시판</a>
-            <a href="/contests">대회</a>
-            <a href="/groups">그룹</a>
-            <a href="/submissions">전체 제출</a>
-            {% if user %}
-                <a href="/my-submissions">내 제출</a>
-                <a href="/queue">채점 큐</a>
-                <a href="/messages">메세지함</a>
-                {% if user.is_admin %}
-                    <a href="/admin">관리자</a>
-                {% endif %}
-                <a class="user-label" href="/users/{{ user.username }}">{{ user.username }}님</a>
+    <button type="button" class="mobile square" data-menu aria-label="메뉴 열기" aria-controls="goj-menu" aria-expanded="false">{{ icon('menu') }}</button>
+    <div class="crumb">{% for url,label,key in pages if current == url %}{{ label }}{% else %}{{ labels.get(path,'GOJ') }}{% endfor %}</div>
+    <div class="tools">
+        <button class="quick" type="button" aria-label="문제 검색">{{ icon('find') }}<span>문제 번호 또는 제목으로 검색</span><kbd>/</kbd></button>
+        <button type="button" class="square mode" aria-label="화면 테마 전환">{{ icon('sun') }}{{ icon('moon') }}</button>
+        {% if user %}
+        <a class="square bell" href="/messages" aria-label="메시지함">{{ icon('bell') }}</a>
+        <details class="account">
+            <summary class="user" aria-label="계정 메뉴"><b class="avatar">{{ user.username[0]|upper }}</b><strong>{{ user.username }}</strong></summary>
+            <div class="account-list">
+                <a href="/users/{{ user.username }}">내 프로필</a>
+                <a href="/messages">메시지함</a>
                 <a href="/logout">로그아웃</a>
-            {% else %}
-                <a href="/login">로그인</a>
-                <a href="/register">회원가입</a>
-            {% endif %}
-        </nav>
+            </div>
+        </details>
+        {% else %}
+        <a href="/login">로그인</a><a href="/register" class="btn primary signup">회원가입</a>
+        {% endif %}
     </div>
 </header>
+<dialog id="quick-search" aria-label="문제 검색">
+    <form action="/problems" class="row">
+        <input type="search" name="q" placeholder="문제 번호 또는 제목" aria-label="문제 번호 또는 제목" autofocus required>
+        <button class="btn primary">검색</button>
+        <button class="square" formmethod="dialog" formnovalidate aria-label="닫기">×</button>
+    </form>
+</dialog>
 <main{% if appearance_preview %} inert{% endif %}>
     {% block content %}{% endblock %}
 </main>
+<script src="/static/goj.js?v=1" data-account="{{ user.id if user else 'guest' }}" {% if appearance_preview %}data-preview{% endif %}></script>
 <script src="/static/admin-danger-confirm.js"></script>
-<script src="/static/interactive-theme.js?v=worker_status_2"></script>
+<script src="/static/interactive-theme.js?v=goj1"></script>
 <script id="site-appearance-config" type="application/json">{{ dict(site_appearance, preview=appearance_preview)|tojson }}</script>
 <script src="/static/site-appearance.js?v=1"></script>
 <script>
