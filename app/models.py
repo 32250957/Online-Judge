@@ -231,6 +231,7 @@ class Group(Base):
     description = Column(Text, nullable=False, default="")
     owner_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     is_public = Column(Boolean, nullable=False, default=True)
+    home_practice_id = Column(Integer, nullable=True)
     is_school_group = Column(Boolean, nullable=False, default=False)
     school_group_request_status = Column(String(30), nullable=False, default="none")
     school_group_request_reason = Column(Text, nullable=False, default="")

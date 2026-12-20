@@ -1,0 +1,161 @@
+{% if tab == 'practice' %}
+{% if managing and school %}
+<section class="card">
+    <h2>분반 홈에 표시할 과제</h2>
+    <p class="g-desc">자동 선택은 미완료 과제 중 마감이 가까운 순서로 보여 줍니다. 지정한 과제가 시작 전이거나 종료됐거나 문제가 없으면 자동 선택으로 돌아갑니다.</p>
+    <form class="g-flex" action="{{ root }}/home-practice" method="post">
+        <select name="practice_id" aria-label="대표 과제">
+            <option value="0">자동 선택</option>
+            {% for card in cards if card.state != '종료' %}<option value="{{ card.item.id }}" {% if card.item.id == group.home_practice_id %}selected{% endif %}>{{ card.item.title }} · {{ card.state }}</option>{% endfor %}
+        </select>
+        <button>저장</button>
+    </form>
+</section>
+{% endif %}
+<section class="card">
+    <div class="g-line"><h2>{{ work }} 목록</h2><small>총 {{ cards|length }}개</small></div>
+    {% if managing %}
+    <details class="g-editor" {{ 'open' if not cards }}>
+        <summary>새 {{ work }} 만들기</summary>
+        <form action="{{ root }}/practices/new" method="post">
+            <label for="group_content-1">제목</label><input id="group_content-1" type="text" name="title" required>
+            <label for="group_content-2">설명</label><textarea id="group_content-2" name="description" class="short-textarea"></textarea>
+            <label for="group_content-3">시작 시각</label><input id="group_content-3" type="datetime-local" name="start_time" value="{{ default_start }}">
+            <label for="group_content-4">종료 시각</label><input id="group_content-4" type="datetime-local" name="end_time" value="{{ default_end }}">
+            <label for="group_content-5">초기 문제 번호</label><input id="group_content-5" type="text" name="problem_order" placeholder="선택 사항: 1000, 1001">
+            <p class="hint">비워두면 빈 {{ work }} 목록이 먼저 생성됩니다. 생성 후 {{ work }} 상세 화면에서 문제 번호를 직접 추가할 수 있습니다.</p>
+            <button type="submit">{{ work }} 추가</button>
+        </form>
+    </details>
+    {% endif %}
+    {% for card in cards %}
+    {% set item = card.item %}
+    <div class="g-entry">
+        <div class="g-line">
+            <h3>{{ item.title }}</h3>
+            <span class="pill {{ 'green' if card.state == '진행 중' else 'violet' if card.state == '시작 전' }}">{{ card.state }}</span>
+        </div>
+        {% if item.description %}<div class="g-desc">{{ item.description|rich_text }}</div>{% endif %}
+        <div class="g-meta">{{ item.start_time.strftime('%Y.%m.%d %H:%M') if item.start_time else '시작 제한 없음' }} – {{ item.end_time.strftime('%Y.%m.%d %H:%M') if item.end_time else '마감 없음' }} · KST</div>
+        <div class="g-line">
+            {% if managing %}<span>문제 {{ card.total }}개</span>
+            {% else %}<div class="g-progress">내 진행도 · {{ card.solved }} / {{ card.total }}문제<div class="meter"><span style="width:{{ card.percent }}%"></span></div></div>{% endif %}
+            <a class="btn g-small" href="{{ root }}/practices/{{ item.id }}">{{ '문제 및 현황 관리' if managing else '상세 보기' }} →</a>
+        </div>
+    </div>
+    {% else %}<p class="g-empty">{{ '등록된 과제가 없습니다.' if school else '등록된 연습이 없습니다.' }}</p>{% endfor %}
+</section>
+{% elif tab == 'problemsets' %}
+<section class="card">
+    <h2>문제집</h2>
+    {% if managing %}
+    <details class="g-editor">
+        <summary>문제집 만들기</summary>
+        <form action="{{ root }}/problemsets/new" method="post">
+            <label for="group_content-6">제목</label><input id="group_content-6" type="text" name="title" required>
+            <label for="group_content-7">설명</label><textarea id="group_content-7" name="description" class="short-textarea"></textarea>
+            <button type="submit">문제집 추가</button>
+        </form>
+    </details>
+    {% endif %}
+    {% for item in problem_sets %}
+    {% set entries = problem_set_items[item.id] %}
+    <details class="g-editor g-set">
+        <summary>{{ item.title }} · {{ entries|length }}문제</summary>
+        {% if item.description %}<div class="g-desc">{{ item.description|rich_text }}</div>{% endif %}
+        {% for entry in entries %}
+        <div class="g-line g-post">
+            <small>{{ entry.problem_id }}</small>
+            <a href="/problems/{{ entry.problem_id }}">{{ problem_title(entry.problem) }}</a>
+            {% if managing %}<form action="{{ root }}/problemsets/{{ item.id }}/items/{{ entry.id }}/delete" method="post">
+                <button class="btn g-small danger">제거</button>
+            </form>{% endif %}
+        </div>
+        {% else %}<p class="g-empty">아직 연결된 문제가 없습니다.</p>{% endfor %}
+        {% if managing %}
+        <form action="{{ root }}/problemsets/{{ item.id }}/add-problem" method="post" class="inline-form">
+            <label for="group_content-8-{{ item.id }}">문제 번호 직접 추가</label>
+            <input id="group_content-8-{{ item.id }}" type="text" name="problem_ids" placeholder="예: 1000, 1001, 1002" required>
+            <button type="submit">추가</button>
+        </form>
+        <form action="{{ root }}/problemsets/{{ item.id }}/reorder" method="post" class="inline-form">
+            <label for="group_content-9-{{ item.id }}">문제 배치 순서</label>
+            <input id="group_content-9-{{ item.id }}" type="text" name="ordered_problem_ids" value="{% for ps_item in problem_set_items.get(item.id, []) %}{{ ps_item.problem_id }}{% if not loop.last %}, {% endif %}{% endfor %}">
+            <button type="submit">순서 저장</button>
+        </form>
+        <form action="{{ root }}/problemsets/{{ item.id }}/edit-description" method="post" class="inline-form">
+            <label for="group_content-10-{{ item.id }}">설명 수정</label>
+            <textarea id="group_content-10-{{ item.id }}" name="description" class="short-textarea">{{ item.description }}</textarea>
+            <button type="submit">저장</button>
+        </form>
+        {% endif %}
+    </details>
+    {% else %}<p class="g-empty">등록된 문제집이 없습니다.</p>{% endfor %}
+</section>
+{% elif tab == 'contests' %}
+<section class="card">
+    <h2>그룹 대회</h2>
+    {% if managing %}
+    <details class="g-editor">
+        <summary>새 대회 만들기</summary>
+        <form action="{{ root }}/contests/new" method="post">
+            <label for="group_content-11">제목</label><input id="group_content-11" type="text" name="title" required>
+            <label for="group_content-12">설명</label><textarea id="group_content-12" name="description" class="short-textarea"></textarea>
+            <label for="group_content-13">시작 시각</label><input id="group_content-13" type="datetime-local" name="start_time" value="{{ default_start }}">
+            <label for="group_content-14">종료 시각</label><input id="group_content-14" type="datetime-local" name="end_time" value="{{ default_end }}">
+            <label for="group_content-15">초기 문제 번호</label><input id="group_content-15" type="text" name="problem_order" placeholder="선택 사항: 1001, 1000, 1002">
+            <h4>공개/시험 설정</h4>
+            <label><input type="checkbox" name="is_public" checked> 그룹 회원에게 공개</label>
+            {% if school %}
+            <label><input type="checkbox" name="is_exam_mode"> 시험 모드 사용 <span class="hint">(학교 분반 승인 그룹 전용, 생성 후 변경 불가)</span></label>
+            {% else %}
+            <p class="hint">시험 모드는 학교 분반 그룹 승인이 완료된 그룹에서만 사용할 수 있습니다.</p>
+            {% endif %}
+            <label><input type="checkbox" name="hide_ranking"> 순위표 숨김</label>
+            <label><input type="checkbox" name="score_enabled"> 문제별 배점 기능 사용</label>
+            <label><input type="checkbox" name="scoreboard_freeze_enabled"> 스코어보드 프리즈 사용</label>
+            <label for="group_content-16">프리즈 시작 시점</label><input id="group_content-16" type="number" name="scoreboard_freeze_minutes" value="60" min="0" max="10080">
+            <p class="hint">대회 종료 전 입력한 분부터 일반 참가자 순위표 갱신을 멈춥니다. 대회가 끝나면 최종 순위표가 공개됩니다.</p>
+            <p class="hint">배점 기능을 켜면 문제별 점수 입력과 점수표 기능을 사용할 수 있습니다.</p>
+            <p class="hint">상세 채점 메시지는 관리자에게만 보이고, 일반 참가자는 실행시간과 메모리만 확인할 수 있습니다.</p>
+            <p class="hint">비워두면 문제 없는 그룹 대회가 먼저 생성됩니다. 생성 후 대회 상세 화면에서 기존 문제를 추가할 수 있습니다.</p>
+            <p class="hint">그룹 대회는 메인 대회 목록에 노출되지 않고, 이 그룹 회원만 접근/제출할 수 있습니다.</p>
+            <button type="submit">그룹 대회 개최</button>
+        </form>
+    </details>
+    {% endif %}
+    {% for item in group_contests %}
+    <div class="g-entry">
+        <div class="g-line">
+            <h3>{{ item.title }}</h3>
+            {% if item.contest %}<a class="btn g-small" href="/contests/{{ item.contest_id }}">대회 보기 →</a>{% endif %}
+        </div>
+        <div class="g-meta">G{{ item.display_number or loop.index }} · 문제 {{ contest_counts.get(item.contest_id, 0) }}개
+            {% if item.contest %} · {{ item.contest.start_time.strftime('%Y.%m.%d %H:%M') }} – {{ item.contest.end_time.strftime('%Y.%m.%d %H:%M') }} KST
+            {% if item.contest.is_exam_mode %} · 시험 모드{% endif %}{% if item.contest.hide_ranking %} · 순위표 숨김{% endif %}
+            {% if managing %} · {{ '공개' if item.contest.is_public else '비공개' }}{% endif %}{% endif %}
+        </div>
+        {% if item.description %}<div class="g-desc">{{ item.description|rich_text }}</div>{% endif %}
+        {% if managing %}
+        <details class="g-editor"><summary>대회 설정</summary>
+            <form action="{{ root }}/contests/{{ item.id }}/edit-description" method="post" class="inline-form">
+                <textarea name="description" class="short-textarea">{{ item.description }}</textarea>
+                <button type="submit">설명 저장</button>
+            </form>
+        <div class="g-flex">
+                    {% if item.contest %}
+                    <a class="button secondary" href="/admin/group-contests/{{ item.id }}/progress">현황</a>
+                    <form action="{{ root }}/contests/{{ item.id }}/visibility" method="post" class="inline-actions">
+                        <label><input type="checkbox" name="is_public" {% if item.contest.is_public %}checked{% endif %}> 공개</label>
+                        <button type="submit">저장</button>
+                    </form>
+                    {% endif %}
+                    <form action="{{ root }}/contests/{{ item.id }}/delete" method="post" class="inline-actions" onsubmit="return confirmDanger(this, '대회를 삭제하겠습니다', '이 그룹 대회와 관련 제출/질문/에디토리얼을 삭제합니다.');">
+                        <button type="submit" class="btn danger">삭제</button>
+                    </form>
+        </div></details>
+        {% endif %}
+    </div>
+    {% else %}<p class="g-empty">등록된 그룹 대회가 없습니다.</p>{% endfor %}
+</section>
+{% endif %}

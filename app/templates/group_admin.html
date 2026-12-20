@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+{% block content %}
+{% set root = '/groups/' ~ group.id %}
+{% set work = '과제' if school else '연습' %}
+{% set managing = true %}
+{% set menu = [('overview','관리 홈','home'),('members','회원 관리','group'),('join','가입 및 초대','plus'),('practice',work ~ ' 관리','book'),('problemsets','문제집','problems'),('contests','대회 운영','contest'),('notify','알림 발송','bell'),('settings','그룹 설정','side')] %}
+<div class="g-space g-admin">
+    <div class="g-line">
+        <div><a class="more" href="{{ root }}">← {{ group.name }}</a><h1>그룹 관리</h1></div>
+        <span class="pill violet">{{ '학교 분반' if school else '스터디 그룹' }}</span>
+    </div>
+    <div class="g-admin-grid">
+        <nav class="g-rail" aria-label="그룹 관리 메뉴">
+            {% for key,label,symbol in menu %}
+            <a href="?tab={{ key }}" {% if key == tab %}aria-current="page"{% endif %}>{{ icon(symbol) }}{{ label }}{% if key == 'join' and join_requests %}<b>{{ join_requests|length }}</b>{% endif %}</a>
+            {% endfor %}
+        </nav>
+        <div class="g-space">
+        {% if tab == 'overview' %}
+            <section class="card">
+                <div class="g-line"><h2>운영 현황</h2><small>{{ '공개' if group.is_public else '비공개' }} · {{ display_username(group.owner) }}</small></div>
+                <div class="g-totals">
+                    {% for key,label,n in [('members','회원',members|length),('join','승인 대기',join_requests|length),('practice',work,practice_count),('problemsets','문제집',set_count),('contests','대회',contest_count)] %}
+                    <a href="?tab={{ key }}">{{ label }}<b>{{ n }}</b></a>
+                    {% endfor %}
+                </div>
+            </section>
+            <section class="card">
+                <h2>바로가기</h2>
+                <div class="g-shortcuts">
+                    {% for key,label,symbol,desc in [('practice',work ~ ' 관리','book','대표 과제와 마감 일정' if school else '연습 등록과 진행 현황'),('join','가입 및 초대','group','가입 승인과 회원 초대'),('notify','알림 발송','bell','메시지와 게시판 공지'),('contests','대회 운영','contest','대회 개최와 결과 확인')] %}
+                    <a href="?tab={{ key }}">{{ icon(symbol) }}<span><strong>{{ label }}</strong><small>{{ desc }}</small></span></a>
+                    {% endfor %}
+                </div>
+            </section>
+            {% if group.school_group_request_status == 'pending' %}<a class="card" href="?tab=settings">학교 분반 승인 대기 중 →</a>{% endif %}
+        {% elif tab == 'members' %}
+            <section class="card" data-roster>
+                <div class="g-line"><h2>회원 관리</h2><a class="more" href="{{ root }}/members.csv">회원 CSV 다운로드 ↓</a></div>
+                <div class="g-flex">
+                    <input type="search" id="member-search" placeholder="아이디, 이름, 학번 검색" aria-label="회원 검색">
+                    {% for field,label in [('name','이름'),('student','학번')] %}
+                    <select data-field="{{ field }}" aria-label="{{ label }} 필터">
+                        <option value="">{{ label }} 전체</option><option value="yes">{{ label }} 있음</option><option value="no">{{ label }} 없음</option>
+                    </select>
+                    {% endfor %}
+                </div>
+                <form id="memberBulkForm" action="{{ root }}/members/bulk-delete" method="post">
+                    <div class="g-line g-bulk">
+                        <label><input type="checkbox" data-all> 검색 결과 전체 선택</label>
+                        <span class="g-meta" aria-live="polite" data-count></span>
+                    </div>
+                    <div class="g-scroll">
+                    <table class="g-roster">
+                        <thead><tr><th>선택</th><th>아이디</th><th>이름</th><th>학번</th><th>역할</th><th>가입일</th></tr></thead>
+                        <tbody>
+                        {% for m in members %}
+                        <tr data-member data-name="{{ m.user.full_name or '' }}" data-student="{{ m.user.student_id or '' }}" data-account="{{ m.user.username }}">
+                            <td>{% if m.user_id != group.owner_id and (can_manage_members or m.role == 'member') %}<input type="checkbox" name="member_ids" value="{{ m.user_id }}" data-role="{{ m.role }}" aria-label="{{ m.user.username }} 선택">{% endif %}</td>
+                            <td><a href="/users/{{ m.user.username }}">{{ m.user.username }}</a></td>
+                            <td>{{ m.user.full_name or '–' }}</td><td>{{ m.user.student_id or '–' }}</td>
+                            <td>{{ {'owner':'소유자','admin':'관리자'}.get(m.role,'회원') }}</td>
+                            <td>{{ (m.joined_at|kst_time)[:10] }}</td>
+                        </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table></div>
+                    <p class="g-empty" hidden data-empty>조건에 맞는 회원이 없습니다.</p>
+                    <div class="g-flex">
+                        {% if can_manage_members %}
+                        <select name="role" aria-label="선택한 회원에게 부여할 역할"><option value="member">회원</option><option value="admin">그룹 관리자</option></select>
+                        <button class="btn" formaction="{{ root }}/members/bulk-role" data-action="role" disabled>역할 변경</button>
+                        {% endif %}
+                        <button class="btn danger" data-action="remove" disabled>회원 제거</button>
+                    </div>
+                    {% if can_school_group_member_admin %}
+                    <details class="g-editor"><summary>회원 비밀번호 초기화</summary>
+                        <p class="g-desc">일반 회원만 선택해 주세요. 다음 로그인 시 비밀번호 변경이 필요합니다.</p>
+                        <div class="g-flex">
+                            <input type="password" autocomplete="new-password" placeholder="임시 비밀번호" aria-label="임시 비밀번호" data-password>
+                            <button type="submit" class="btn danger" formaction="{{ root }}/members/bulk-reset-password" data-action="reset" disabled>선택 비밀번호 초기화</button>
+                        </div>
+                    </details>
+                    {% endif %}
+                </form>
+            </section>
+        {% elif tab == 'join' %}
+            <section class="card">
+                <h2>가입 신청 {{ join_requests|length }}건</h2>
+                {% for req in join_requests %}
+                <div class="g-line g-entry"><div>{{ display_username(req.user) }}<small>{{ req.created_at|kst_time }}</small></div>
+                    <div class="g-inline">
+                        <form action="{{ root }}/join-requests/{{ req.id }}/approve" method="post"><button>승인</button></form>
+                        <form action="{{ root }}/join-requests/{{ req.id }}/reject" method="post"><button class="btn">거절</button></form>
+                    </div>
+                </div>
+                {% else %}<p class="g-empty">대기 중인 가입 신청이 없습니다.</p>{% endfor %}
+            </section>
+            <section class="card"><h2>회원 초대</h2>
+                {% if invite_error %}<p role="alert">{{ invite_error }}</p>{% elif invite_message %}<p role="status">{{ invite_message }}</p>{% endif %}
+                <form class="g-flex" action="{{ root }}/invite" method="post">
+                    <input name="username" placeholder="초대할 사용자 아이디" aria-label="초대할 사용자 아이디" required><button>초대 보내기</button>
+                </form>
+                {% if can_school_group_member_admin %}
+                <details class="g-editor"><summary>기존 회원 CSV 일괄 추가</summary>
+                    <p class="hint">승인된 학교 분반 그룹에서는 기존 회원을 CSV로 일괄 추가할 수 있습니다. 첫 줄은 username 형식입니다.</p>
+                    <form action="{{ root }}/members/bulk-add" method="post" enctype="multipart/form-data">
+                        <input type="file" name="csv_file" accept=".csv,text/csv">
+                        <p class="hint">또는 아래에 직접 붙여넣을 수 있습니다.</p>
+                        <textarea name="csv_text" class="short-code-textarea" placeholder="username
+student01
+student02"></textarea>
+                        <button type="submit">기존 회원 일괄 추가</button>
+                    </form>
+                </details>
+                <details class="g-editor"><summary>새 계정 생성 및 일괄 추가</summary>
+                    <p class="hint">승인된 학교 분반 그룹에서는 그룹 소유자/관리자/OJ 관리자가 계정을 생성하면서 그룹에 일괄 추가할 수 있습니다.</p>
+                    <form action="{{ root }}/members/bulk-create" method="post" enctype="multipart/form-data" onsubmit="return confirmDanger(this, '일괄 생성하겠습니다', 'CSV 내용대로 그룹 회원 계정을 일괄 생성합니다.');">
+                        <input type="file" name="csv_file" accept=".csv,text/csv">
+                        <p class="hint">또는 아래에 직접 붙여넣을 수 있습니다.</p>
+                        <textarea name="csv_text" class="short-code-textarea" placeholder="username,password,full_name,student_id
+student01,임시비밀번호,홍길동,10101"></textarea>
+                        <button type="submit">계정 생성 후 그룹 추가</button>
+                    </form>
+                </details>
+                {% endif %}
+            </section>
+        {% elif tab == 'notify' %}
+            <section class="card"><h2>그룹 알림 발송</h2>
+                {% if request.query_params.get('sent') %}<p role="status">알림을 발송했습니다.</p>{% endif %}
+                <p class="hint">그룹 회원의 메시지함으로 알림을 보내고, 필요하면 그룹 공지에도 함께 등록할 수 있습니다.</p>
+                <form action="{{ root }}/notifications/send" method="post">
+                    <label for="group_admin-1">제목</label>
+                    <input id="group_admin-1" name="title" required placeholder="예: 이번 주 연습 안내">
+                    <label for="group_admin-2">내용</label>
+                    <textarea id="group_admin-2" name="content" class="short-textarea"></textarea>
+                    <label><input type="checkbox" name="create_board_notice"> 그룹 공지 게시글로도 등록</label>
+                    <label><input type="checkbox" name="pin_notice"> 공지 상단 고정</label>
+                    <button type="submit">그룹 알림 발송</button>
+                </form>
+            </section>
+        {% elif tab == 'settings' %}
+            <section class="card"><h2>그룹 소개 및 공개 범위</h2>
+                <form action="{{ root }}/edit-description" method="post">
+                    <textarea aria-label="그룹 소개" name="description" class="short-textarea">{{ group.description }}</textarea>
+                    <button type="submit">설명 저장</button>
+                </form>
+                <form action="{{ root }}/visibility" method="post" class="inline-form">
+                    <label><input type="checkbox" name="is_public" {% if group.is_public %}checked{% endif %}> 공개 그룹으로 설정</label>
+                    <p class="hint">공개 그룹도 가입 신청 후 관리자의 승인/거절을 거쳐 가입됩니다. 비공개 그룹은 초대받은 사용자만 가입할 수 있습니다.</p>
+                    <button type="submit">공개 여부 저장</button>
+                </form>
+            </section>
+            <section class="card"><h2>학교 분반</h2>
+                <p class="g-desc">{{ {'approved':'승인 완료','pending':'승인 대기 중','rejected':'신청 거절'}.get(group.school_group_request_status,'일반 그룹입니다.') }}</p>
+                {% if user and user.is_admin and group.is_school_group %}
+                <form action="/admin{{ root }}/school-group/disable" method="post" class="inline-form" onsubmit="return confirm('학교 분반 그룹 설정을 해제할까요?');">
+                    <button type="submit" class="secondary">학교 분반 그룹 해제</button>
+                </form>
+                {% endif %}
+                {% if can_manage_members and not school %}
+                    <p class="hint">학교 분반 그룹으로 승인되면 시험 모드 그룹 대회 진행 중 학생은 해당 시험 외 다른 그룹/문제/대회로 이동할 수 없습니다.</p>
+                    <form action="{{ root }}/school-group/apply" method="post" enctype="multipart/form-data">
+                        <label for="group_admin-3">신청 사유</label>
+                        <textarea id="group_admin-3" name="reason" class="short-textarea" placeholder="예: 1학년 정보 수행평가 분반 운영용">{{ group.school_group_request_reason }}</textarea>
+                        <label for="group_admin-4">증빙 파일</label><input id="group_admin-4" type="file" name="attachment">
+                        <p class="hint">수업 계획서, 분반 명단, 담당자 확인 자료 등을 첨부할 수 있습니다.</p>
+                        {% if group.school_group_request_file_path %}<p class="hint">현재 첨부: <a href="{{ root }}/school-group/attachment" target="_blank">{{ group.school_group_request_file_name or '첨부파일' }}</a></p>{% endif %}
+                        <button type="submit">분반 신청하기</button>
+                    </form>
+                {% endif %}
+            </section>
+            {% if can_manage_members %}
+            <section class="card g-danger">
+                <details><summary>소유권 양도 및 그룹 삭제</summary>
+                    <form action="{{ root }}/transfer-owner" method="post">
+                        <label for="group_admin-5">소유권을 양도할 회원 아이디</label>
+                        <input id="group_admin-5" type="text" name="username" required placeholder="현재 그룹 회원 아이디">
+                        <button type="submit" onclick="return confirm('이 회원에게 그룹 소유권을 양도할까요?');">소유권 양도</button>
+                    </form>
+                    <form action="{{ root }}/delete" method="post" onsubmit="return confirm('정말 이 그룹을 삭제할까요? 그룹 문제집/대회/연습 틀과 가입 신청, 관련 메시지도 함께 삭제됩니다.');">
+                        <button type="submit" class="danger-button">그룹 삭제</button>
+                    </form>
+                </details>
+            </section>
+            {% endif %}
+        {% else %}
+            {% include "group_content.html" %}
+        {% endif %}
+        </div>
+    </div>
+</div>
+<script defer src="/static/groups.js?v=1"></script>
+{% endblock %}

@@ -1,41 +1,48 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="page-title">
-    <h1>그룹</h1>
-    {% if user %}<a class="button" href="/groups/new">그룹 만들기</a>{% endif %}
-</div>
-<form method="get" action="/groups" class="box search-box group-search">
-    <label for="group-search">{{ icon("find") }} 그룹 검색</label>
-    <div class="inline-actions">
-        <input id="group-search" type="search" name="q" value="{{ q or '' }}" placeholder="그룹 이름 입력">
-        <button type="submit">검색</button>
-        {% if q %}<a class="button secondary" href="/groups">초기화</a>{% endif %}
+<div class="g-space">
+    <div class="g-line">
+        <h1>그룹</h1>
+        {% if user %}<a class="btn primary" href="/groups/new">{{ icon('plus') }}그룹 만들기</a>{% endif %}
     </div>
-    <span class="hint">{{ "검색 결과" if q else "전체 그룹" }} <strong>{{ groups|length }}</strong>개</span>
-</form>
-{% if groups %}
-<div class="card scroll"><table class="group-list">
-    <thead><tr><th>번호</th><th>그룹명</th><th>설명</th><th>소유자</th><th>공개</th><th>분반</th><th>회원 수</th></tr></thead>
-    <tbody>
-        {% for group in groups %}
-        <tr class="{% if active_group_ids is defined and group.id in active_group_ids %}active-group-row{% endif %}">
-            <td>{{ group.id }}{% if active_group_ids is defined and group.id in active_group_ids %}<br><span class="badge">대회 진행 중</span>{% endif %}</td>
-            <td><a href="/groups/{{ group.id }}">{{ group.name }}</a></td>
-            <td>{{ group.description|rich_text }}</td>
-            <td>{{ display_username(group.owner) }}</td>
-            <td>{{ "공개" if group.is_public else "비공개" }}</td>
-            <td>{{ "학교 분반" if group.is_school_group else "일반" }}</td>
-            <td>{{ count_active_group_members(group) }}</td>
-        </tr>
+    <form class="g-search" action="/groups">
+        <input type="hidden" name="scope" value="{{ scope }}">
+        <label for="group-search">{{ icon('find') }}<input id="group-search" type="search" name="q" value="{{ q }}" aria-label="그룹 이름 검색" placeholder="그룹 이름으로 검색"></label>
+        <button type="submit" class="btn">검색</button>
+        {% if q %}<a class="more" href="?scope={{ scope }}">초기화</a>{% endif %}
+    </form>
+    <nav class="g-tabs" aria-label="그룹 목록">
+        {% for key, label in [('all','전체 그룹'),('mine','내 그룹'),('school','학교 분반')] if user or key != 'mine' %}
+        <a href="?scope={{ key }}&amp;q={{ q|urlencode }}" {% if key == scope %}aria-current="page"{% endif %}>{{ label }}{% if key == scope %} <small>{{ groups|length }}</small>{% endif %}</a>
         {% endfor %}
-    </tbody>
-</table></div>
-{% else %}
-<section class="card empty group-empty">
-    {{ icon('group') }}
-    <h2>{{ '검색 결과가 없습니다' if q else '아직 표시할 그룹이 없습니다' }}</h2>
-    <p>{{ '다른 그룹 이름으로 검색해 보세요.' if q else ('그룹을 만들고 함께 풀 문제를 골라 보세요.' if user else '로그인하면 가입한 그룹과 분반을 확인할 수 있어요.') }}</p>
-    {% if q %}<a class="btn" href="/groups">전체 그룹 보기</a>{% elif not user %}<a class="btn" href="/login">로그인</a>{% endif %}
-</section>
-{% endif %}
+    </nav>
+    {% if groups %}
+    <div class="g-catalog">
+        {% for group in groups %}
+        {% set school = school_group(group) %}
+        <article class="card g-tile">
+            <div class="g-line">
+                <span class="g-type {{ 'is-class' if school }}">{{ icon('book' if school else 'group') }}{{ '학교 분반' if school else '스터디 그룹' }}</span>
+                <small>{{ '비공개' if not group.is_public else '공개' }} · #{{ group.id }}</small>
+            </div>
+            <h2><a href="/groups/{{ group.id }}">{{ group.name }}</a></h2>
+            <p>{{ group.description|striptags|truncate(120) if group.description else ('담당자 ' if school else '소유자 ') ~ display_username(group.owner) }}</p>
+            <div class="g-line">
+                <span>회원 {{ count_active_group_members(group) }}명{% if group.id in active_group_ids %} · 대회 진행 중{% endif %}</span>
+                {% if user and (user.is_admin or roles.get(group.id) in ('owner','admin')) %}
+                <a class="more" href="/groups/{{ group.id }}/admin" aria-label="{{ group.name }} 그룹 관리">그룹 관리 →</a>
+                {% else %}<span class="more">{{ '가입됨' if group.id in roles else '그룹 보기' }} →</span>{% endif %}
+            </div>
+        </article>
+        {% endfor %}
+    </div>
+    {% else %}
+    <section class="card empty group-empty">
+        {{ icon('group') }}
+        <h2>{{ '검색 결과가 없습니다' if q else '가입한 그룹이 없습니다' if scope == 'mine' else '아직 표시할 그룹이 없습니다' }}</h2>
+        <p>{{ '다른 그룹 이름으로 검색해 보세요.' if q else '함께 공부할 그룹을 찾아보세요.' if scope != 'all' else '그룹을 만들고 함께 풀 문제를 골라 보세요.' if user else '로그인하면 가입한 그룹과 분반을 확인할 수 있어요.' }}</p>
+        {% if q or scope != 'all' %}<a class="btn" href="/groups">전체 그룹 보기</a>{% elif not user %}<a class="btn" href="/login">로그인</a>{% endif %}
+    </section>
+    {% endif %}
+</div>
 {% endblock %}
