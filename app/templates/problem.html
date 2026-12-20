@@ -28,7 +28,7 @@
 
 {% if practice and group %}
 <div class="info-box">
-    <b>그룹 연습:</b> <a href="/groups/{{ group.id }}#practice">{{ group.name }} / {{ practice.title }}</a><br>
+    <a href="/groups/{{ group.id }}">{{ group.name }}</a> / <a href="/groups/{{ group.id }}/practices/{{ practice.id }}">{{ practice.title }}</a><br>
     <b>시작:</b> {{ practice.start_time|plain_time if practice.start_time else "제한 없음" }}<br>
     <b>종료:</b> {{ practice.end_time|plain_time if practice.end_time else "제한 없음" }}
 </div>

@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Stre
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import func, or_, and_, text, case, DateTime
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -2621,53 +2621,43 @@ def relabel_group_practice_items(db: Session, practice_id: int) -> None:
         item.order_index = index
 
 
-def build_practice_board(db: Session, practice: GroupPractice, members: list[GroupMember], items: list[GroupPracticeProblem]) -> list[dict]:
-    """그룹 연습 보드 계산.
+def practice_results(db, practice, users, items):
+    """Use practice submissions first, then legacy regular submissions within the window."""
+    results = {}
+    if users and items:
+        base = db.query(Submission.user_id, Submission.problem_id, Submission.result).filter(
+            Submission.user_id.in_([u.id for u in users]),
+            Submission.problem_id.in_([item.problem_id for item in items])
+        ).order_by(Submission.id)
+        exact = base.filter(Submission.practice_id == practice.id)
+        for uid, pid, result in exact:
+            results.setdefault((uid, pid), []).append(result)
+        if practice.start_time or practice.end_time:
+            legacy = base.filter(Submission.practice_id.is_(None), Submission.contest_id.is_(None))
+            if practice.start_time:
+                legacy = legacy.filter(Submission.created_at >= local_to_utc(practice.start_time))
+            if practice.end_time:
+                legacy = legacy.filter(Submission.created_at <= local_to_utc(practice.end_time))
+            exact_keys = set(results)
+            for uid, pid, result in legacy:
+                if (uid, pid) not in exact_keys:
+                    results.setdefault((uid, pid), []).append(result)
 
-    핵심 기준은 submissions.practice_id 이다.
-    이전 버전에서 practice_id가 기록되지 않은 제출이 있을 수 있으므로,
-    연습 시간이 설정된 경우에만 같은 기간의 일반 제출을 보조로 포함한다.
-    단, practice_id가 다른 연습으로 찍힌 제출은 섞지 않는다.
-    """
     board = []
-    for member in members:
-        user = member.user
-        row = {"user": user, "cells": [], "solved_count": 0}
+    for user in users:
+        cells = []
         for item in items:
-            exact_query = db.query(Submission).filter(
-                Submission.user_id == member.user_id,
-                Submission.problem_id == item.problem_id,
-                Submission.practice_id == practice.id,
-            )
-            submissions = exact_query.order_by(Submission.id.asc()).all()
-
-            # 구버전 호환: practice_id 컬럼이 추가되기 전 제출은 기간 기준으로만 보조 집계
-            if not submissions and (practice.start_time or practice.end_time):
-                fallback_query = db.query(Submission).filter(
-                    Submission.user_id == member.user_id,
-                    Submission.problem_id == item.problem_id,
-                    Submission.practice_id.is_(None),
-                    Submission.contest_id.is_(None),
-                )
-                if practice.start_time:
-                    fallback_query = fallback_query.filter(Submission.created_at >= local_to_utc(practice.start_time))
-                if practice.end_time:
-                    fallback_query = fallback_query.filter(Submission.created_at <= local_to_utc(practice.end_time))
-                submissions = fallback_query.order_by(Submission.id.asc()).all()
-
-            attempts = 0
-            solved = False
-            for submission in submissions:
-                attempts += 1
-                if submission.result == "AC":
-                    solved = True
-                    break
-            if solved:
-                row["solved_count"] += 1
-            row["cells"].append({"problem": item.problem, "attempts": attempts, "solved": solved})
-        board.append(row)
-    board.sort(key=lambda r: (-r["solved_count"], r["user"].username if r["user"] else ""))
+            outcomes = results.get((user.id, item.problem_id), [])
+            solved = "AC" in outcomes
+            attempts = outcomes.index("AC") + 1 if solved else len(outcomes)
+            cells.append(dict(problem=item.problem, attempts=attempts, solved=solved))
+        board.append(dict(user=user, cells=cells, solved_count=sum(c["solved"] for c in cells)))
     return board
+
+
+def build_practice_board(db: Session, practice: GroupPractice, members: list[GroupMember], items: list[GroupPracticeProblem]) -> list[dict]:
+    board = practice_results(db, practice, [member.user for member in members if member.user], items)
+    return sorted(board, key=lambda row: (-row["solved_count"], row["user"].username))
 
 
 
@@ -4239,7 +4229,7 @@ def problem_file_check_rows(db: Session) -> list[dict]:
 def collect_system_checks(db: Session) -> dict:
     expected_columns = {
         "problems": ["origin_type", "origin_group_id", "origin_contest_id", "review_status", "display_code"],
-        "groups": ["is_school_group", "school_group_request_status", "school_group_request_file_path", "school_group_request_file_name"],
+        "groups": ["home_practice_id", "is_school_group", "school_group_request_status", "school_group_request_file_path", "school_group_request_file_name"],
         "contests": ["display_number", "is_ended"],
         "group_contests": ["display_number", "group_id", "contest_id"],
         "board_posts": ["display_number", "board_scope", "group_id"],
@@ -5598,15 +5588,26 @@ def rejudge_group_practice(practice_id: int, request: Request, confirm_text: str
 @app.get("/groups", response_class=HTMLResponse)
 def groups_page(request: Request, q: str = "", db: Session = Depends(get_db)):
     user = get_current_user(request, db)
-    query = db.query(Group)
+    query = db.query(Group).options(joinedload(Group.owner), selectinload(Group.members).joinedload(GroupMember.user))
+    if not user or not user.is_admin:
+        query = query.filter(Group.is_public.is_(True) if not user else (
+            Group.is_public.is_(True) | (Group.owner_id == user.id) | Group.members.any(user_id=user.id)))
     if q.strip():
         query = query.filter(Group.name.ilike(f"%{q.strip()}%"))
     active_ids = active_group_contest_ids(db) if user and user.is_admin else set()
-    all_groups = query.order_by(Group.id.desc()).all()
-    groups = [group for group in all_groups if can_view_group(user, group)]
-    if user and user.is_admin:
-        groups.sort(key=lambda group: (0 if group.id in active_ids else 1, -group.id))
-    return templates.TemplateResponse("groups.html", {"request": request, "user": user, "groups": groups, "q": q, "active_group_ids": active_ids})
+    groups = query.order_by(Group.id.desc()).all()
+    roles = {m.group_id: m.role for group in groups for m in group.members if user and m.user_id == user.id}
+    roles.update({group.id: "owner" for group in groups if user and group.owner_id == user.id})
+    groups.sort(key=lambda g: (g.id not in active_ids, g.id not in roles, -g.id))
+    scope = request.query_params.get("scope", "all")
+    if scope == "mine" and user:
+        groups = [g for g in groups if g.id in roles]
+    elif scope == "school":
+        groups = [g for g in groups if is_approved_school_group(g)]
+    else:
+        scope = "all"
+    return templates.TemplateResponse("groups.html", dict(request=request, user=user, groups=groups, q=q,
+        active_group_ids=active_ids, roles=roles, scope=scope, school_group=is_approved_school_group))
 
 
 @app.get("/groups/new", response_class=HTMLResponse)
@@ -5638,72 +5639,174 @@ def create_group(request: Request, name: str = Form(""), description: str = Form
     return RedirectResponse(url=f"/groups/{group.id}#overview", status_code=303)
 
 
+def group_practice_cards(db: Session, group: Group, user: User):
+    """Build personal progress without loading other members' submissions."""
+    practices = db.query(GroupPractice).filter_by(group_id=group.id).order_by(GroupPractice.id.desc()).all()
+    if not practices:
+        return [], None
+    items_by_id = {p.id: [] for p in practices}
+    items = db.query(GroupPracticeProblem).options(joinedload(GroupPracticeProblem.problem)).filter(
+        GroupPracticeProblem.practice_id.in_(list(items_by_id))
+    ).order_by(GroupPracticeProblem.order_index, GroupPracticeProblem.id).all()
+    for item in items:
+        items_by_id[item.practice_id].append(item)
+    cards = []
+    for practice in practices:
+        entries = items_by_id[practice.id]
+        row = practice_results(db, practice, [user], entries)[0]
+        total, solved = len(entries), row["solved_count"]
+        state = "종료" if group_practice_is_closed(practice) else "진행 중" if group_practice_is_open(practice) else "시작 전"
+        pending = [cell for cell in row["cells"] if not cell["solved"] and cell["problem"]]
+        next_cell = next((c for c in pending if c["attempts"]), pending[0] if pending else None)
+        cards.append(dict(item=practice, state=state, total=total, solved=solved, cells=row["cells"],
+                          remaining=total - solved, next_cell=next_cell, percent=round(100 * solved / total) if total else 0))
+
+    # Only an open, non-empty assignment may be featured, even after a class is disabled.
+    pinned = group.home_practice_id if is_approved_school_group(group) else None
+    choices = [c for c in cards if c["state"] == "진행 중" and c["total"]]
+    featured = min(choices, key=lambda c: (
+        c["item"].id != pinned, not c["remaining"], c["item"].end_time or datetime.max, -c["item"].id
+    ), default=None)
+    return cards, featured
+
+
+def group_schedule(cards, contests):
+    events = []
+    current = now()
+    for card in cards:
+        practice = card["item"]
+        if card["state"] == "종료":
+            continue
+        upcoming = card["state"] == "시작 전"
+        date = practice.start_time if upcoming else practice.end_time
+        if date and date > current:
+            events.append((date, practice.title, "시작" if upcoming else "마감",
+                           f"/groups/{practice.group_id}/practices/{practice.id}"))
+    for link in contests:
+        contest = link.contest
+        if not contest or contest.is_ended or contest.end_time <= current:
+            continue
+        upcoming = contest.start_time > current
+        events.append((contest.start_time if upcoming else contest.end_time, link.title,
+                       "대회 시작" if upcoming else "대회 종료", f"/contests/{contest.id}"))
+    return sorted(events)[:4]
+
+
+def group_content(db: Session, group: Group, user: User, tab: str, managing: bool) -> dict:
+    data = {}
+    if tab in ("home", "practice"):
+        cards, featured = group_practice_cards(db, group, user)
+        data.update(cards=cards, featured=featured)
+    if tab in ("home", "contests"):
+        links = db.query(GroupContest).options(joinedload(GroupContest.contest)).filter_by(
+            group_id=group.id).order_by(GroupContest.id.desc()).all()
+        if not managing:
+            links = [link for link in links if link.contest and link.contest.is_public]
+        data["group_contests"] = links
+        if tab == "contests":
+            data["contest_counts"] = dict(db.query(ContestProblem.contest_id, func.count(ContestProblem.problem_id))
+                .filter(ContestProblem.contest_id.in_([link.contest_id for link in links]))
+                .group_by(ContestProblem.contest_id).all())
+    if tab == "home":
+        data["events"] = group_schedule(cards, links)
+    if tab == "problemsets":
+        sets = db.query(GroupProblemSet).filter_by(group_id=group.id).order_by(GroupProblemSet.id.desc()).all()
+        sets_items = {ps.id: [] for ps in sets}
+        for item in db.query(GroupProblemSetProblem).options(joinedload(GroupProblemSetProblem.problem)).filter(
+            GroupProblemSetProblem.problem_set_id.in_(list(sets_items))
+        ).order_by(GroupProblemSetProblem.order_index, GroupProblemSetProblem.id):
+            sets_items[item.problem_set_id].append(item)
+        data.update(problem_sets=sets, problem_set_items=sets_items)
+    return data
+
+
+def group_members(group):
+    return sorted((m for m in group.members if m.user and not m.user.is_deleted and not m.user.is_admin),
+                  key=lambda m: (m.role != "owner", m.role != "admin", m.user.username.lower()))
+
+
+def load_group(db, group_id, user):
+    group = db.query(Group).options(joinedload(Group.owner), selectinload(Group.members).joinedload(
+        GroupMember.user)).filter_by(id=group_id).first()
+    if not group or not can_view_group(user, group):
+        raise HTTPException(status_code=404, detail="그룹을 찾을 수 없습니다.")
+    return group
+
+
 @app.get("/groups/{group_id}", response_class=HTMLResponse)
-def group_detail(group_id: int, request: Request, board_type: str = Query("all"), invite_error: str = Query(""), invite_message: str = Query(""), db: Session = Depends(get_db)):
+def group_detail(group_id: int, request: Request, tab: str = "home", board_type: str = "", db: Session = Depends(get_db)):
     user = get_current_user(request, db)
-    group = db.query(Group).filter(Group.id == group_id).first()
-    if group is None:
-        raise HTTPException(status_code=404, detail="Group not found")
-    if not can_view_group(user, group):
-        raise HTTPException(status_code=404, detail="Group not found")
-    membership = None
-    if user:
-        membership = db.query(GroupMember).filter(GroupMember.group_id == group.id, GroupMember.user_id == user.id).first()
-    pending_request = None
-    if user:
-        pending_request = db.query(GroupJoinRequest).filter(GroupJoinRequest.group_id == group.id, GroupJoinRequest.user_id == user.id, GroupJoinRequest.status == "pending").first()
+    group = load_group(db, group_id, user)
+    membership = get_group_membership(db, user, group)
     can_manage = user_can_manage_group(user, group)
-    join_requests = db.query(GroupJoinRequest).filter(GroupJoinRequest.group_id == group.id, GroupJoinRequest.status == "pending").order_by(GroupJoinRequest.id.asc()).all() if can_manage else []
-    problem_sets = db.query(GroupProblemSet).filter(GroupProblemSet.group_id == group.id).order_by(GroupProblemSet.id.desc()).all()
-    group_contests = db.query(GroupContest).filter(GroupContest.group_id == group.id).order_by(GroupContest.id.desc()).all()
-    if not can_manage:
-        group_contests = [gc for gc in group_contests if gc.contest and gc.contest.is_public]
-    group_contest_counts = {}
-    for group_contest in group_contests:
-        if group_contest.contest_id:
-            group_contest_counts[group_contest.id] = db.query(ContestProblem).filter(ContestProblem.contest_id == group_contest.contest_id).count()
-        else:
-            group_contest_counts[group_contest.id] = 0
-    practices = db.query(GroupPractice).filter(GroupPractice.group_id == group.id).order_by(GroupPractice.id.desc()).all()
-    active_group_board_type = board_type if board_type in GROUP_BOARD_TABS else "all"
-    group_posts_query = db.query(BoardPost).filter(BoardPost.board_scope == "group", BoardPost.group_id == group.id)
-    if active_group_board_type != "all":
-        group_posts_query = group_posts_query.filter(BoardPost.board_type == active_group_board_type)
-    group_posts = group_posts_query.order_by(BoardPost.is_pinned.desc(), BoardPost.id.desc()).limit(30).all()
-    problem_set_items = {ps.id: db.query(GroupProblemSetProblem).filter(GroupProblemSetProblem.problem_set_id == ps.id).order_by(GroupProblemSetProblem.order_index.asc(), GroupProblemSetProblem.id.asc()).all() for ps in problem_sets}
-    practice_items = {practice.id: db.query(GroupPracticeProblem).filter(GroupPracticeProblem.practice_id == practice.id).order_by(GroupPracticeProblem.order_index.asc(), GroupPracticeProblem.id.asc()).all() for practice in practices}
-    practice_boards = {practice.id: build_practice_board(db, practice, list(group.members), practice_items.get(practice.id, [])) for practice in practices}
-    selectable_contests = db.query(Contest).order_by(Contest.id.desc()).all()
-    can_manage_members = is_group_owner_or_site_admin(user, group)
-    default_start_dt, default_end_dt = default_event_times()
-    can_school_group_member_admin = can_manage_school_group_members(user, group, db)
-    return templates.TemplateResponse("group_detail.html", {
-        "request": request,
-        "user": user,
-        "group": group,
-        "membership": membership,
-        "can_manage": can_manage,
-        "can_manage_members": can_manage_members,
-        "can_school_group_member_admin": can_school_group_member_admin,
-        "practice_is_closed": group_practice_is_closed,
-        "practice_is_open": group_practice_is_open,
-        "pending_request": pending_request,
-        "join_requests": join_requests,
-        "problem_sets": problem_sets,
-        "group_contests": group_contests,
-        "group_contest_counts": group_contest_counts,
-        "practices": practices,
-        "group_posts": group_posts,
-        "active_group_board_type": active_group_board_type,
-        "problem_set_items": problem_set_items,
-        "practice_items": practice_items,
-        "practice_boards": practice_boards,
-        "selectable_contests": selectable_contests,
-        "default_start": format_datetime_local(default_start_dt),
-        "default_end": format_datetime_local(default_end_dt),
-        "invite_error": invite_error,
-        "invite_message": invite_message,
-    })
+    access = bool(membership or can_manage)
+    if board_type:
+        tab = "board"
+    if not access or tab not in ("practice", "contests", "problemsets", "board", "members"):
+        tab = "home"
+    context = dict(request=request, user=user, group=group, membership=membership, tab=tab,
+                   can_manage=can_manage, access=access, school=is_approved_school_group(group))
+    if access:
+        context.update(group_content(db, group, user, tab, False))
+        if tab == "members":
+            context["members"] = group_members(group)
+        if tab in ("board", "home"):
+            posts = db.query(BoardPost).options(joinedload(BoardPost.author)).filter_by(
+                board_scope="group", group_id=group.id).order_by(BoardPost.is_pinned.desc(), BoardPost.id.desc())
+            if tab == "home":
+                context["notices"] = posts.filter_by(board_type="notice").limit(3).all()
+                context["recent"] = posts.filter(BoardPost.board_type != "notice").limit(4).all()
+            else:
+                kind = board_type if board_type in GROUP_BOARD_TABS else "all"
+                context["active_group_board_type"] = kind
+                context["group_posts"] = (posts if kind == "all" else posts.filter_by(board_type=kind)).limit(30).all()
+    elif user:
+        context["pending_request"] = db.query(GroupJoinRequest).filter_by(
+            group_id=group.id, user_id=user.id, status="pending").first()
+    return templates.TemplateResponse("group_detail.html", context)
+
+
+@app.get("/groups/{group_id}/admin", response_class=HTMLResponse)
+def group_admin(group_id: int, request: Request, tab: str = "overview", invite_error: str = "",
+                invite_message: str = "", db: Session = Depends(get_db)):
+    user = require_login(request, db)
+    group = load_group(db, group_id, user)
+    require_group_owner_or_admin(user, group)
+    if tab not in ("members", "join", "practice", "problemsets", "contests", "notify", "settings"):
+        tab = "overview"
+    requests = db.query(GroupJoinRequest).options(joinedload(GroupJoinRequest.user)).filter_by(
+        group_id=group.id, status="pending").order_by(GroupJoinRequest.id).all()
+    school = is_approved_school_group(group)
+    start, end = default_event_times()
+    context = dict(request=request, user=user, group=group, tab=tab, school=school, join_requests=requests,
+                   can_manage_members=is_group_owner_or_site_admin(user, group), members=group_members(group),
+                   can_school_group_member_admin=can_manage_school_group_members(user, group, db),
+                   default_start=format_datetime_local(start), default_end=format_datetime_local(end),
+                   invite_error=invite_error, invite_message=invite_message)
+    if tab == "overview":
+        context.update(practice_count=db.query(GroupPractice).filter_by(group_id=group.id).count(),
+                       set_count=db.query(GroupProblemSet).filter_by(group_id=group.id).count(),
+                       contest_count=db.query(GroupContest).filter_by(group_id=group.id).count())
+    else:
+        context.update(group_content(db, group, user, tab, True))
+    return templates.TemplateResponse("group_admin.html", context)
+
+
+@app.post("/groups/{group_id}/home-practice")
+def select_home_practice(group_id: int, request: Request, practice_id: int = Form(...), db: Session = Depends(get_db)):
+    user = require_login(request, db)
+    group = load_group(db, group_id, user)
+    require_group_owner_or_admin(user, group)
+    if not is_approved_school_group(group):
+        raise HTTPException(status_code=403, detail="승인된 학교 분반에서만 대표 과제를 지정할 수 있습니다.")
+    if practice_id:
+        practice = db.query(GroupPractice).filter_by(group_id=group.id, id=practice_id).first()
+        if not practice or group_practice_is_closed(practice):
+            raise HTTPException(status_code=400, detail="진행 중이거나 예정된 분반 과제를 선택해 주세요.")
+    group.home_practice_id = practice_id or None
+    db.commit()
+    return RedirectResponse(f"/groups/{group.id}/admin?tab=practice", status_code=303)
+
 
 
 @app.get("/groups/{group_id}/practices/{practice_id}", response_class=HTMLResponse)
@@ -5719,12 +5822,13 @@ def group_practice_detail(group_id: int, practice_id: int, request: Request, db:
     items = db.query(GroupPracticeProblem).filter(GroupPracticeProblem.practice_id == practice.id).order_by(GroupPracticeProblem.order_index.asc(), GroupPracticeProblem.id.asc()).all()
     members = list(group.members)
     board = build_practice_board(db, practice, members, items)
-    progress_rows = build_group_problem_progress(db, members, [item.problem_id for item in items], practice_id=practice.id)
+    progress_rows = build_group_problem_progress(db, members, [item.problem_id for item in items], practice_id=practice.id) if can_manage else []
     return templates.TemplateResponse("group_practice_detail.html", {
         "request": request,
         "user": user,
         "group": group,
         "practice": practice,
+        "school": is_approved_school_group(group),
         "items": items,
         "board": board,
         "progress_rows": progress_rows,
@@ -5783,7 +5887,7 @@ def send_group_notification_from_group(
             is_pinned=pin_notice == "on",
         ))
     db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#board", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=notify&sent=1", status_code=303)
 
 
 @app.get("/groups/{group_id}/board/{post_id}", response_class=HTMLResponse)
@@ -5897,7 +6001,7 @@ def join_group(group_id: int, request: Request, db: Session = Depends(get_db)):
             db,
             group.owner_id,
             "그룹 가입 신청",
-            f"{user.username}님이 {group.name} 그룹 가입을 신청했습니다. 그룹 상세 화면의 가입 신청 관리에서 승인/거절할 수 있습니다.",
+            f"{user.username}님이 {group.name} 그룹 가입을 신청했습니다. 그룹 관리의 가입 및 초대에서 승인/거절할 수 있습니다.",
             "notice",
             related_group_id=group.id,
         )
@@ -5915,7 +6019,7 @@ def leave_group(group_id: int, request: Request, db: Session = Depends(get_db)):
     if membership and membership.role != "owner":
         db.delete(membership)
         db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#overview", status_code=303)
+    return RedirectResponse(url="/groups", status_code=303)
 
 
 
@@ -6001,15 +6105,15 @@ def invite_group_member(group_id: int, request: Request, username: str = Form(..
     target = db.query(User).filter(User.username == username).first()
     if target is None or getattr(target, "is_deleted", False):
         query = urlencode({"invite_error": f"존재하지 않는 사용자입니다: {username}"})
-        return RedirectResponse(url=f"/groups/{group.id}?{query}#overview", status_code=303)
+        return RedirectResponse(url=f"/groups/{group.id}/admin?tab=join&{query}", status_code=303)
     exists = db.query(GroupMember).filter(GroupMember.group_id == group.id, GroupMember.user_id == target.id).first()
     if exists is None:
         create_message(db, target.id, "그룹 초대", f"{group.name} 그룹에 초대되었습니다. 수락하면 그룹 회원이 됩니다.", "group_invite", related_group_id=group.id, action_status="pending")
         db.commit()
         query = urlencode({"invite_message": f"{target.username} 사용자에게 그룹 초대 메세지를 보냈습니다."})
-        return RedirectResponse(url=f"/groups/{group.id}?{query}#overview", status_code=303)
+        return RedirectResponse(url=f"/groups/{group.id}/admin?tab=join&{query}", status_code=303)
     query = urlencode({"invite_message": f"{target.username} 사용자는 이미 그룹 회원입니다."})
-    return RedirectResponse(url=f"/groups/{group.id}?{query}#overview", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=join&{query}", status_code=303)
 
 
 @app.post("/groups/{group_id}/members/bulk-add")
@@ -6022,19 +6126,21 @@ def bulk_add_existing_group_members(group_id: int, request: Request, csv_text: s
     require_school_group_member_admin(user, group, db)
     added_members = 0
     skipped = 0
+    member_ids = {m.user_id for m in group.members}
     for row in parse_user_bulk_csv(read_csv_text(csv_text, csv_file)):
         target = db.query(User).filter(User.username == row["username"]).first()
         if target is None or getattr(target, "is_deleted", False):
             skipped += 1
             continue
-        exists = db.query(GroupMember).filter(GroupMember.group_id == group.id, GroupMember.user_id == target.id).first()
-        if exists:
+        if target.id in member_ids:
             skipped += 1
             continue
         db.add(GroupMember(group_id=group.id, user_id=target.id, role="member"))
+        member_ids.add(target.id)
         added_members += 1
     db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#overview", status_code=303)
+    query = urlencode({"invite_message": f"회원 {added_members}명 추가 · {skipped}건 건너뜀"})
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=join&{query}", status_code=303)
 
 
 @app.post("/groups/{group_id}/members/bulk-create")
@@ -6049,6 +6155,7 @@ def bulk_create_group_members(group_id: int, request: Request, csv_text: str = F
     created_users = 0
     added_members = 0
     skipped = 0
+    member_ids = {m.user_id for m in group.members}
     for row in parse_user_bulk_csv(read_csv_text(csv_text, csv_file)):
         username_error = validate_username_value(row["username"])
         password_error = validate_password_value(row["password"])
@@ -6064,14 +6171,15 @@ def bulk_create_group_members(group_id: int, request: Request, csv_text: str = F
         elif getattr(target, "is_deleted", False):
             skipped += 1
             continue
-        exists = db.query(GroupMember).filter(GroupMember.group_id == group.id, GroupMember.user_id == target.id).first()
-        if exists:
+        if target.id in member_ids:
             skipped += 1
             continue
         db.add(GroupMember(group_id=group.id, user_id=target.id, role="member"))
+        member_ids.add(target.id)
         added_members += 1
     db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#overview", status_code=303)
+    query = urlencode({"invite_message": f"계정 {created_users}개 생성 · 회원 {added_members}명 추가 · {skipped}건 건너뜀"})
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=join&{query}", status_code=303)
 
 
 @app.post("/groups/{group_id}/join-requests/{request_id}/{action}")
@@ -6096,7 +6204,7 @@ def handle_group_join_request(group_id: int, request_id: int, action: str, reque
     else:
         raise HTTPException(status_code=400, detail="Invalid action")
     db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#overview", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=join", status_code=303)
 
 
 @app.get("/groups/{group_id}/school-group/attachment")
@@ -6133,7 +6241,7 @@ def apply_school_group(group_id: int, request: Request, reason: str = Form(""), 
         raise HTTPException(status_code=404, detail="Group not found")
     require_group_owner_or_site_admin(user, group)
     if group.is_school_group:
-        return RedirectResponse(url=f"/groups/{group.id}#overview", status_code=303)
+        return RedirectResponse(url=f"/groups/{group.id}/admin?tab=settings", status_code=303)
     group.school_group_request_status = "pending"
     group.school_group_request_reason = reason.strip()
     if attachment is not None and attachment.filename:
@@ -6147,7 +6255,7 @@ def apply_school_group(group_id: int, request: Request, reason: str = Form(""), 
     for admin in admins:
         create_message(db, admin.id, "학교 분반 그룹 신청", f"{group.name} 그룹에서 학교 분반 그룹 활성화를 신청했습니다.", "notice", related_group_id=group.id)
     db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#overview", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=settings", status_code=303)
 
 
 @app.post("/admin/groups/{group_id}/school-group/{action}")
@@ -6167,6 +6275,7 @@ def review_school_group(group_id: int, action: str, request: Request, db: Sessio
     elif action == "disable":
         group.is_school_group = False
         group.school_group_request_status = "none"
+        group.home_practice_id = None
         group.school_group_request_reason = ""
         group.school_group_request_file_path = ""
         group.school_group_request_file_name = ""
@@ -6195,7 +6304,7 @@ def update_group_member_role(group_id: int, member_user_id: int, request: Reques
     if role == "admin":
         create_message(db, member_user_id, "그룹 관리자 지정", f"{group.name} 그룹의 관리자로 지정되었습니다.", "notice", related_group_id=group.id)
     db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#overview", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=members", status_code=303)
 
 
 @app.post("/groups/{group_id}/edit-description")
@@ -6207,7 +6316,7 @@ def edit_group_description(group_id: int, request: Request, description: str = F
     require_group_owner_or_admin(user, group)
     group.description = description
     db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#overview", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=settings", status_code=303)
 
 
 @app.post("/groups/{group_id}/visibility")
@@ -6219,7 +6328,7 @@ def update_group_visibility(group_id: int, request: Request, is_public: str | No
     require_group_owner_or_admin(user, group)
     group.is_public = is_public == "on"
     db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#overview", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=settings", status_code=303)
 
 
 @app.post("/groups/{group_id}/problemsets/{problem_set_id}/edit-description")
@@ -6232,7 +6341,7 @@ def edit_group_problemset_description(group_id: int, problem_set_id: int, reques
     require_group_owner_or_admin(user, group)
     problem_set.description = description
     db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#problemsets", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=problemsets", status_code=303)
 
 
 
@@ -6252,7 +6361,7 @@ def rejudge_group_contest(group_contest_id: int, request: Request, confirm_text:
     for submission in submissions:
         rejudge_submission(submission, db=db)
         db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#contests", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=contests", status_code=303)
 
 
 @app.post("/groups/{group_id}/contests/{group_contest_id}/edit-description")
@@ -6267,7 +6376,7 @@ def edit_group_contest_description(group_id: int, group_contest_id: int, request
     if group_contest.contest:
         group_contest.contest.description = description
     db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#contests", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=contests", status_code=303)
 
 
 @app.post("/groups/{group_id}/practices/{practice_id}/edit-description")
@@ -6292,7 +6401,7 @@ def create_group_problemset(group_id: int, request: Request, title: str = Form(.
     require_group_owner_or_admin(user, group)
     db.add(GroupProblemSet(group_id=group.id, title=title, description=description))
     db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#problemsets", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=problemsets", status_code=303)
 
 
 @app.post("/groups/{group_id}/contests/new")
@@ -6334,7 +6443,7 @@ def create_group_contest_shell(group_id: int, request: Request, title: str = For
             linked_contest.scoreboard_freeze_minutes = max(0, int(scoreboard_freeze_minutes or 0))
             linked_contest.result_display_mode = "full"
             db.commit()
-            return RedirectResponse(url=f"/groups/{group.id}#contests", status_code=303)
+            return RedirectResponse(url=f"/groups/{group.id}/admin?tab=contests", status_code=303)
 
         if not start_time.strip() or not end_time.strip():
             raise ValueError("새 그룹 대회를 만들려면 시작/종료 시각이 필요합니다.")
@@ -6377,7 +6486,7 @@ def create_group_contest_shell(group_id: int, request: Request, title: str = For
     except Exception as exc:
         db.rollback()
         raise HTTPException(status_code=400, detail=f"그룹 대회 생성 중 오류가 발생했습니다: {exc.__class__.__name__}: {exc}") from exc
-    return RedirectResponse(url=f"/groups/{group.id}#contests", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=contests", status_code=303)
 
 
 @app.post("/groups/{group_id}/contests/{group_contest_id}/visibility")
@@ -6393,7 +6502,7 @@ def update_group_contest_visibility(group_id: int, group_contest_id: int, reques
         raise HTTPException(status_code=404, detail="Contest not found")
     contest.is_public = is_public == "on"
     db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#contests", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=contests", status_code=303)
 
 
 @app.post("/groups/{group_id}/contests/{group_contest_id}/delete")
@@ -6414,7 +6523,7 @@ def delete_group_contest_route(group_id: int, group_contest_id: int, request: Re
     db.commit()
     if old_banner:
         old_banner.unlink(missing_ok=True)
-    return RedirectResponse(url=f"/groups/{group.id}#contests", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=contests", status_code=303)
 
 
 @app.post("/groups/{group_id}/contests/{group_contest_id}/add-problem")
@@ -6442,7 +6551,7 @@ def add_problem_to_group_contest(group_id: int, group_contest_id: int, request: 
             continue
         add_problem_to_contest(db, contest, problem)
     db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#contests", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=contests", status_code=303)
 
 
 @app.post("/groups/{group_id}/practices/new")
@@ -6469,7 +6578,7 @@ def create_group_practice(group_id: int, request: Request, title: str = Form(...
     except ValueError as exc:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(exc))
-    return RedirectResponse(url=f"/groups/{group.id}#practice", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=practice", status_code=303)
 
 
 
@@ -6497,7 +6606,7 @@ def add_problem_to_group_problemset(group_id: int, problem_set_id: int, request:
             db.flush()
     relabel_group_problemset_items(db, problem_set.id)
     db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#problemsets", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=problemsets", status_code=303)
 
 
 @app.post("/groups/{group_id}/problemsets/{problem_set_id}/items/{item_id}/delete")
@@ -6512,7 +6621,7 @@ def remove_problem_from_group_problemset(group_id: int, problem_set_id: int, ite
     db.flush()
     relabel_group_problemset_items(db, problem_set_id)
     db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#problemsets", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=problemsets", status_code=303)
 
 
 @app.post("/groups/{group_id}/practices/{practice_id}/add-problem")
@@ -6581,7 +6690,7 @@ def reorder_group_problemset(group_id: int, problem_set_id: int, request: Reques
     for index, pid in enumerate(ids):
         by_pid[pid].order_index = index
     db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#problemsets", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=problemsets", status_code=303)
 
 
 @app.post("/groups/{group_id}/practices/{practice_id}/reorder")
@@ -6829,7 +6938,7 @@ def request_group_problem_public_review(group_id: int, problem_id: int, request:
     for admin in admins:
         create_message(db, admin.id, "그룹 대회 문제 공개 검토 요청", f"{group.name} 그룹에서 만든 '{problem.title}' 문제의 일반 공개 검토를 요청했습니다.", "notice", related_group_id=group.id)
     db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#contests", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=contests", status_code=303)
 
 
 @app.post("/admin/problems/{problem_id}/approve-public")
@@ -7014,9 +7123,12 @@ def bulk_delete_group_members(group_id: int, request: Request, member_ids: list[
     for member_user_id in member_ids:
         if member_user_id == group.owner_id:
             continue
-        db.query(GroupMember).filter(GroupMember.group_id == group.id, GroupMember.user_id == member_user_id).delete(synchronize_session=False)
+        query = db.query(GroupMember).filter_by(group_id=group.id, user_id=member_user_id)
+        if not is_group_owner_or_site_admin(user, group):
+            query = query.filter_by(role="member")
+        query.delete(synchronize_session=False)
     db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#overview", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=members", status_code=303)
 
 
 @app.post("/groups/{group_id}/members/bulk-role")
@@ -7025,7 +7137,7 @@ def bulk_update_group_member_roles(group_id: int, request: Request, member_ids: 
     group = db.query(Group).filter(Group.id == group_id).first()
     if group is None:
         raise HTTPException(status_code=404, detail="Group not found")
-    require_group_owner_or_admin(user, group)
+    require_group_owner_or_site_admin(user, group)
     if role not in {"member", "admin"}:
         raise HTTPException(status_code=400, detail="Invalid role")
     for member_user_id in member_ids:
@@ -7035,11 +7147,11 @@ def bulk_update_group_member_roles(group_id: int, request: Request, member_ids: 
         if membership:
             membership.role = role
     db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#overview", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=members", status_code=303)
 
 
 @app.post("/groups/{group_id}/members/bulk-reset-password")
-def bulk_reset_group_member_passwords(group_id: int, request: Request, member_ids: list[int] = Form([]), new_password: str = Form("changeme1234"), confirm_text: str = Form(""), db: Session = Depends(get_db)):
+def bulk_reset_group_member_passwords(group_id: int, request: Request, member_ids: list[int] = Form([]), new_password: str = Form(...), confirm_text: str = Form(""), db: Session = Depends(get_db)):
     user = require_login(request, db)
     require_confirm_text(confirm_text, "bulk_reset")
     group = db.query(Group).filter(Group.id == group_id).first()
@@ -7050,17 +7162,17 @@ def bulk_reset_group_member_passwords(group_id: int, request: Request, member_id
     password_error = validate_password_value(new_password)
     if password_error:
         raise HTTPException(status_code=400, detail=password_error)
-    member_user_ids = {member.user_id for member in db.query(GroupMember).filter(GroupMember.group_id == group.id).all()}
+    member_user_ids = {member.user_id for member in db.query(GroupMember).filter(GroupMember.group_id == group.id, GroupMember.role == "member", GroupMember.user_id != group.owner_id).all()}
     for member_user_id in member_ids:
         if member_user_id not in member_user_ids:
             continue
         target = db.query(User).filter(User.id == member_user_id).first()
-        if target and not getattr(target, "is_deleted", False):
+        if target and not target.is_admin and not target.is_deleted:
             target.password_hash = hash_password(new_password)
             target.must_change_password = True
             create_message(db, target.id, "비밀번호 초기화", f"{group.name} 그룹 관리자가 비밀번호를 초기화했습니다. 로그인 후 새 비밀번호로 변경해 주세요.", "notice", related_group_id=group.id)
     db.commit()
-    return RedirectResponse(url=f"/groups/{group.id}#overview", status_code=303)
+    return RedirectResponse(url=f"/groups/{group.id}/admin?tab=members", status_code=303)
 
 
 @app.get("/admin/group-practices/{practice_id}/progress.csv")

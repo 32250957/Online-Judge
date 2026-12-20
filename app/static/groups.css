@@ -1,0 +1,157 @@
+/* Group navigation, classroom dashboard and management */
+.g-space, .g-catalog, .g-dashboard, .g-admin-grid { display:grid; gap:var(--gap); align-items:start; min-width:0; grid-template-columns:minmax(0,1fr) }
+.g-space [hidden] { display:none!important }
+.g-space :is(h1,h2,h3,p,form,label) { margin:0 }
+.g-space h1 { font-size:1.75rem; line-height:1.35 }
+.g-space h2 { font-size:1.17rem; line-height:1.4 }
+.g-space h3 { font-size:1.04rem }
+.g-space small,.g-meta,.g-type,.g-space .g-desc,.g-space .g-empty { font-size:.89rem; color:var(--muted); line-height:1.65 }
+.g-space :is(.g-desc,.g-empty,.g-meta) { margin-top:12px }
+.g-space .g-desc { color:var(--secondary); overflow:auto }
+.g-space .g-empty { padding:22px 0; text-align:center }
+.g-space .g-small { min-height:36px; font-size:.86rem; padding:6px 12px }
+.g-line,.g-flex,.g-inline,.g-type,.g-due span,.g-search,.g-search label { display:flex; align-items:center; gap:10px; min-width:0 }
+.g-line,.g-flex,.g-inline { flex-wrap:wrap }
+.g-line { justify-content:space-between }
+.g-line .more { white-space:nowrap }
+.g-space .g-flex { margin-top:16px }
+.g-flex>input:not([type=checkbox]), .g-flex>select { flex:1 1 120px; min-width:0 }
+.g-flex>input[type=search] { flex:2 1 190px }
+.g-search label { flex:1; position:relative }
+.g-search .icon { position:absolute; left:14px; color:var(--muted) }
+.g-search #group-search { width:100%; padding-left:43px; background:var(--ctrl) }
+.g-tabs,.g-rail { display:flex; gap:22px; border-bottom:1px solid var(--rule); overflow-x:auto; scrollbar-width:thin; position:relative }
+.g-tabs a,.g-rail a { padding:8px 0 14px; color:var(--muted); font-weight:600; font-size:.94rem; white-space:nowrap; border-bottom:2px solid transparent }
+.g-tabs a[aria-current] { color:var(--lime); border-color:currentColor }
+.g-tabs a small { color:inherit }
+.g-catalog { grid-template-columns:repeat(auto-fill,minmax(min(100%,315px),1fr)); align-items:stretch }
+.g-tile { position:relative; display:flex; flex-direction:column; transition:transform .18s,border-color .18s }
+.g-tile:is(:hover,:focus-within) { transform:translateY(-2px); border-color:var(--violet) }
+.g-tile h2 { margin:20px 0 8px; font-size:1.3rem }
+.g-tile h2 a::after { position:absolute; inset:0; content:"" }
+.g-tile .more { position:relative }
+.g-tile span.more { pointer-events:none }
+.g-type { gap:7px; color:var(--green); font-weight:650 }
+.g-type.is-class { color:var(--violet) }
+.g-tile p { color:var(--secondary); font-size:.92rem; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; margin-bottom:26px }
+.g-tile .g-line:last-child { margin-top:auto; padding-top:14px; border-top:1px solid var(--rule); color:var(--muted); font-size:.88rem }
+.g-dashboard { grid-template-columns:minmax(0,1.82fr) minmax(310px,1fr) }
+.g-dashboard .classhero { display:flex; min-height:236px; color:#f4f5ff; padding:clamp(19px,3vw,32px) }
+.g-dashboard .intro { width:64% }
+.g-dashboard .classhero h1 { font-size:clamp(1.55rem,2.4vw,2.25rem); margin:12px 0 7px; max-width:none; display:block; overflow:visible }
+.g-dashboard .classhero .art { width:48%; right:-4% }
+.g-dashboard .kicker { font-size:.88rem }
+.g-dashboard .intro p { font-size:.93rem }
+.g-dashboard .classhero .btn { margin-top:22px }
+.g-due { margin-top:18px; color:var(--secondary); font-size:.9rem }
+.g-due strong { color:var(--lime) }
+.g-task,.g-post,.g-event { display:flex; align-items:center; gap:12px; border-top:1px solid var(--rule); padding:15px 0; font-size:.95rem }
+.g-task { display:grid; grid-template-columns:20px auto minmax(0,1fr) auto }
+.g-task i { height:20px; width:20px; display:grid; place-items:center; border:1.5px solid var(--muted); border-radius:50% }
+.g-task .is-solved { color:var(--bg); background:var(--lime); border-color:var(--lime) }
+.g-task i .icon { width:14px; height:14px; stroke-width:3 }
+.g-task .pill { font-size:.8rem; padding:5px 11px }
+.g-metrics,.g-totals { display:grid; gap:12px; grid-template-columns:repeat(3,minmax(0,1fr)); font-size:.85rem; color:var(--muted); margin-top:19px }
+.g-metrics { gap:0; text-align:center; border-top:1px solid var(--rule); padding-top:16px }
+.g-metrics div+div { border-left:1px solid var(--rule) }
+.g-metrics b,.g-totals b { display:block; margin-top:5px; font-size:1.35rem; color:var(--ink) }
+.g-metrics div:nth-child(2) b,.g-totals a:nth-child(2) b { color:var(--lime) }
+.g-event>span { flex:none; text-align:center; background:var(--on); border-radius:10px; font-size:.78rem; color:var(--violet); padding:6px; min-width:49px }
+.g-event>span b { display:block; font-size:1.16rem; line-height:1.25 }
+.g-space :is(.g-event,.g-shortcuts,.g-entry) small { display:block; margin-top:3px }
+.g-post { justify-content:space-between }
+.g-post>strong,.g-post>a { flex:1 }
+.g-post strong,.g-task strong,.g-event strong { font-weight:600 }
+.g-space :is(.g-event,.g-post,.g-entry):first-of-type:not(:first-child) { margin-top:13px }
+.g-space :is(.g-event,.g-post,.g-task,.g-entry):last-child { padding-bottom:0 }
+.g-entry { border-top:1px solid var(--rule); padding:20px 0; margin-top:16px }
+.g-entry .g-meta { margin:12px 0 }
+.g-progress { width:min(55%,300px); font-size:.89rem; color:var(--secondary) }
+.g-progress .meter { margin:7px 0 0 }
+.g-admin-grid { grid-template-columns:195px minmax(0,1fr) }
+.g-admin h1 { margin-top:8px }
+.g-rail { flex-direction:column; gap:4px; border:1px solid var(--rule); padding:8px; border-radius:var(--radius); background:var(--card) }
+.g-rail a { display:flex; align-items:center; gap:10px; border:none; border-radius:10px; padding:12px; color:var(--secondary) }
+.g-rail a[aria-current], .g-rail a:hover { color:var(--lime); background:var(--on) }
+.g-rail a b { margin-left:auto; color:var(--violet) }
+.g-totals { grid-template-columns:repeat(auto-fit,minmax(min(85px,100%),1fr)) }
+.g-totals a,.g-shortcuts a { background:var(--ctrl); border:1px solid var(--rule); border-radius:11px; padding:15px }
+.g-totals a:hover,.g-shortcuts a:hover { border-color:var(--violet) }
+.g-shortcuts { margin-top:18px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+.g-shortcuts a { display:flex; align-items:center; gap:15px }
+.g-shortcuts .icon { width:23px; height:23px; color:var(--violet) }
+.g-space details>summary { cursor:pointer; font-weight:650; color:var(--violet); padding:12px 0 }
+.g-editor { margin-top:16px; padding-top:6px; border-top:1px solid var(--rule) }
+.g-editor .g-editor { padding-left:10px }
+.g-space details[open]>summary { margin-bottom:10px }
+.g-space form:not(.g-flex,.g-search) :is(textarea,input:not([type=checkbox]),select) { width:100% }
+.g-space form :is(input,select,textarea) { font:inherit; font-size:.93rem }
+.g-space form:not(.g-search) :is(label,h4),.g-space :is(form,.g-editor) .hint { display:block; margin:12px 0 6px }
+.g-space form .hint,.g-space .g-editor .hint { color:var(--muted); font-size:.88rem; line-height:1.6 }
+.g-space form :is(button,input[type=file]) { margin:0 }
+.g-space form:not(.g-flex) :is(textarea,input,select)+button,.g-space form>label+button,.g-space form>.hint+button { margin-top:12px }
+.g-space form.inline-form { display:block; margin:14px 0 }
+.g-space form:not(.g-search) .g-flex button,.g-space form:not(.g-search) .g-bulk label { margin:0 }
+.g-space form textarea { display:block; min-height:115px; resize:vertical }
+.g-space input[type=checkbox] { width:17px; height:17px; vertical-align:middle; cursor:pointer }
+.g-space [role=alert],.g-space .g-danger summary { color:var(--red) }
+.g-space [role=status] { color:var(--green) }
+.g-scroll { overflow:auto; max-height:60vh }
+.g-space .g-bulk { margin:20px 0 12px; font-size:.9rem }
+.g-roster { min-width:560px; width:100% }
+.g-roster th { background:var(--card); position:sticky; top:0 }
+.g-roster td { font-size:.92rem }
+.g-roster tr:has(input:checked) { background:var(--on) }
+@media(max-width:1100px) {
+    .g-admin-grid { grid-template-columns:minmax(0,1fr) }
+    .g-rail { flex-direction:row }
+    .g-dashboard { grid-template-columns:minmax(0,1fr) }
+}
+@media(max-width:920px) and (min-width:810px) {
+    .g-dashboard { grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr) }
+}
+@media(max-width:600px) {
+    .g-shortcuts { grid-template-columns:minmax(0,1fr) }
+    .g-tabs { gap:16px }
+    .g-tabs a { font-size:.87rem }
+    .g-dashboard .intro { width:74% }
+    .g-dashboard .classhero { min-height:210px }
+    .g-dashboard .classhero .art { right:-10%; top:46% }
+    .g-task { grid-template-columns:18px minmax(0,1fr) auto; gap:3px 10px }
+    .g-task small { grid-column:2 }
+    .g-task strong { grid-column:2; font-size:.89rem }
+    .g-task i,.g-task .pill { grid-row:1/3 }
+    .g-task .pill { grid-column:3; padding:5px 8px; font-size:.76rem }
+    .g-post { flex-wrap:wrap }
+    .g-post small { font-size:.8rem }
+    .g-post:has(.pill) small { width:100% }
+    .g-metrics { font-size:.78rem }
+    .g-rail a { padding:9px; font-size:.88rem }
+    .g-totals { gap:8px }
+    .g-totals a { padding:10px }
+    .g-space .g-flex>button { flex:auto }
+}
+@media(prefers-reduced-motion:reduce) { .g-tile:hover { transform:none } }
+.g-practice h1,.g-practice h3 { margin:16px 0 12px }
+.g-practice h3:first-child { margin-top:0 }
+.g-practice .g-scroll table { min-width:max-content }
+.g-practice .g-post small { width:auto }
+.g-practice .g-flex .button { margin:0 }
+.g-space .g-rail a { position:relative }
+@media(max-width:760px) {
+    .g-rail { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); padding:6px; gap:4px }
+    .g-rail a { flex-direction:column; justify-content:center; gap:4px; font-size:.8rem; padding:8px 0 }
+    .g-rail a b { position:absolute; right:5%; top:1px; background:var(--on); border-radius:12px; padding:0 4px; font-size:.72rem }
+    .g-space .g-roster,.g-roster tbody { display:block; min-width:0 }
+    .g-roster thead { display:none }
+    .g-roster tr { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:5px 10px; align-items:center; border-top:1px solid var(--rule); padding:12px 5px }
+    .g-roster td:nth-child(n) { padding:0; height:auto; border:0; min-width:0; white-space:normal; font-size:.85rem; color:var(--muted); text-align:left }
+    .g-roster td:first-child { grid-row:1/4 }
+    .g-roster td:nth-child(2) { grid-column:2; grid-row:1; font-size:1rem }
+    .g-roster td:nth-child(5) { grid-column:3; grid-row:1; justify-self:end }
+    .g-roster td:nth-child(3)::before { content:"이름 " }
+    .g-roster td:nth-child(4)::before { content:"학번 " }
+    .g-roster td:nth-child(6) { grid-column:2/-1 }
+    .g-roster td:nth-child(6)::before { content:"가입일 " }
+    .g-space .g-flex>input[type=search] { flex-basis:100% }
+}
