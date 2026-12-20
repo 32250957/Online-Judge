@@ -73,7 +73,7 @@
             }
         }
         if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing ||
-            e.target.isContentEditable || e.target.closest('input,textarea,select,dialog,[role=textbox]') ||
+            e.target.isContentEditable || e.target.closest('input:not([type=checkbox]),textarea,select,dialog,[role=textbox]') ||
             document.querySelector('dialog[open]') || document.body.classList.contains('open')) return;
         e.preventDefault();
         if (search) search.showModal();
