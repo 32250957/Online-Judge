@@ -26,6 +26,7 @@
 (function frontStatusPolling() {
     const queueCard = document.getElementById('front-queue-card');
     if (!queueCard) return;
+    const workerOnly = queueCard.hasAttribute?.('data-worker-only');
 
     const normalCount = document.querySelector('[data-normal-count]');
     const rejudgeCount = document.querySelector('[data-rejudge-count]');
@@ -48,7 +49,13 @@
 
     function showWorkers(count) {
         const known = Number.isInteger(count) && count >= 0;
-        workerCounts.forEach(el => { el.textContent = known ? count + '개' : '—'; });
+        workerCounts.forEach(el => {
+            el.textContent = known ? count + '개' : '—';
+            if (el.matches?.('.ops-health dd')) {
+                el.classList.toggle('online', known && count > 0);
+                el.classList.toggle('alert', !known || count === 0);
+            }
+        });
         workerPill?.classList.toggle('worker-offline', !known || !count);
         if (workerLabel) workerLabel.textContent = !known ? '워커 상태 확인 불가'
             : count ? '채점 워커 ' + count + '개 활성' : '채점 워커 응답 없음';
@@ -56,11 +63,13 @@
 
     async function refreshFrontStatus() {
         try {
-            const response = await fetch('/api/front-status', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+            if (document.hidden) return;
+            const response = await fetch(workerOnly ? '/api/worker-count' : '/api/front-status', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
             if (!response.ok) return showWorkers(null);
             const data = await response.json();
             const queue = data.queue || {};
             showWorkers(queue.active_workers);
+            if (workerOnly) return;
             const normal = queue.normal || {};
             const rejudge = queue.rejudge || {};
             const waiting = queue.waiting || {};
@@ -79,7 +88,7 @@
     }
 
     refreshFrontStatus();
-    window.setInterval(refreshFrontStatus, 10000);
+    window.setInterval(refreshFrontStatus, workerOnly ? 30000 : 10000);
 })();
 
 (function homeStatusPolling() {

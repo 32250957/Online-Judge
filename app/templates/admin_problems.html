@@ -1,11 +1,9 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>전체 문제 관리</h2>
-<div class="box">
-    <a class="button secondary" href="/admin">관리자 페이지로 돌아가기</a>
-    <a class="button" href="/admin/problems/new">일반 문제 추가</a>
+<div class="page-title">
+    <h1>문제 관리</h1>
+    <a class="btn primary" href="/admin/problems/new">{{ icon("plus") }} 문제 추가</a>
 </div>
-
 <div class="box">
     <h3>문제 검색</h3>
     <form method="get" action="/admin/problems" class="filter-form horizontal-filter">
@@ -48,8 +46,8 @@
     <p class="hint">검색 결과 {{ total_count }}개 중 {{ problems|length }}개를 표시합니다. 한 페이지에는 {{ per_page }}개까지 표시됩니다.</p>
 </div>
 
-<div class="box">
-    <h3>검색 결과 일괄 작업</h3>
+<div class="batch-tools">
+<details class="box"><summary>검색 결과 일괄 작업</summary>
     <form method="post" action="/admin/problems/bulk-rejudge" onsubmit="return confirmDanger(this, '재채점하겠습니다', '현재 검색 조건에 해당하는 모든 문제의 제출을 재채점 큐에 넣습니다.');">
         <input type="hidden" name="problem_id" value="{{ problem_id }}">
         <input type="hidden" name="registration_type" value="{{ registration_type }}">
@@ -66,10 +64,9 @@
         <button type="submit">검색 결과 전체 재채점</button>
     </form>
     <p class="hint">문제 수가 많으면 큐에 등록되는 데 시간이 걸릴 수 있습니다. 채점 진행 상황은 관리자 채점 큐에서 확인하세요.</p>
-</div>
+</details>
 
-<div class="box danger-box">
-    <h3>제출 번호 기준 재채점</h3>
+<details class="box"><summary>제출 번호 기준 재채점</summary>
     <p class="hint">원격 워커나 채점 환경 문제가 발생한 시점 이후의 제출을 한 번에 다시 채점할 때 사용합니다. 입력한 제출 번호를 포함하여 이후 제출을 재채점합니다.</p>
     <form method="post" action="/admin/submissions/rejudge-after" onsubmit="return confirmDanger(this, '재채점하겠습니다', '입력한 제출 번호를 포함하여 이후 모든 제출을 재채점 큐에 넣습니다.');">
         <label>시작 제출 번호</label>
@@ -83,8 +80,9 @@
         </fieldset>
         <button type="submit" class="danger-button">제출 번호 이후 재채점</button>
     </form>
-</div>
+</details>
 
+</div>
 <div class="box">
     <table>
         <thead>

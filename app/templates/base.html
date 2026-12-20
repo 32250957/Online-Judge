@@ -11,9 +11,10 @@
     } catch {}
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="icon" type="image/svg+xml" href="/static/goj.svg">
-    <link rel="stylesheet" href="/static/goj.css?v=2">
+    <link rel="icon" type="image/svg+xml" href="/static/goj.svg?v=3">
+    <link rel="stylesheet" href="/static/goj.css?v=3">
     <link rel="stylesheet" href="/static/site-appearance.css?v=1">
+    {% if request.url.path.startswith('/admin') %}<link rel="stylesheet" href="/static/goj-admin.css?v=1">{% endif %}
     <script>
         window.MathJax = {
             tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']] },
@@ -60,8 +61,8 @@
         <div id="front-queue-card" data-worker-status class="sys{% if not queue_status.healthy %} worker-offline{% endif %}">
             <i class="dot"></i><span data-worker-label>{% if queue_status.healthy %}채점 워커 {{ queue_status.active_workers }}개 활성{% else %}채점 워커 응답 없음{% endif %}</span>
         </div>
-        {% elif path in ['login','register'] %}
-        <div id="front-queue-card" data-worker-status class="sys worker-offline">
+        {% else %}
+        <div id="front-queue-card" data-worker-status data-worker-only class="sys worker-offline">
             <i class="dot"></i><span data-worker-label>채점 워커 확인 중</span>
         </div>
         {% endif %}
@@ -100,6 +101,9 @@
 </dialog>
 {% endif %}
 <main{% if appearance_preview %} inert{% endif %}>
+    {% if path == 'admin' and user and user.is_admin and not appearance_preview %}
+    {% include "partials/admin_nav.html" %}
+    {% endif %}
     {% block content %}{% endblock %}
 </main>
 {% if not appearance_preview %}
@@ -109,9 +113,9 @@
     <a href="/boards/request">문의 및 요청</a>
 </footer>
 {% endif %}
-<script src="/static/goj.js?v=2" data-account="{{ user.id if user else 'guest' }}" {% if appearance_preview %}data-preview{% endif %}></script>
+<script src="/static/goj.js?v=3" data-account="{{ user.id if user else 'guest' }}" {% if appearance_preview %}data-preview{% endif %}></script>
 <script src="/static/admin-danger-confirm.js"></script>
-<script src="/static/interactive-theme.js?v=goj2"></script>
+<script src="/static/interactive-theme.js?v=goj3"></script>
 <script id="site-appearance-config" type="application/json">{{ dict(site_appearance, preview=appearance_preview)|tojson }}</script>
 <script src="/static/site-appearance.js?v=1"></script>
 <script>

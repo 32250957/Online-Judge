@@ -70,6 +70,7 @@ POSTGRES_COLUMN_MIGRATIONS = [
     "ALTER TABLE contests ADD COLUMN IF NOT EXISTS display_number INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE contests ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT TRUE",
     "ALTER TABLE contests ADD COLUMN IF NOT EXISTS is_ended BOOLEAN NOT NULL DEFAULT FALSE",
+    "ALTER TABLE contests ADD COLUMN IF NOT EXISTS banner_key VARCHAR(64)",
     "ALTER TABLE contests ADD COLUMN IF NOT EXISTS is_exam_mode BOOLEAN NOT NULL DEFAULT FALSE",
     "ALTER TABLE contests ADD COLUMN IF NOT EXISTS hide_ranking BOOLEAN NOT NULL DEFAULT FALSE",
     "ALTER TABLE contests ADD COLUMN IF NOT EXISTS result_display_mode VARCHAR(30) NOT NULL DEFAULT 'full'",
@@ -131,7 +132,7 @@ POSTGRES_COLUMN_MIGRATIONS = [
 
 KNOWN_TABLE_COLUMNS = {
     "site_appearance": {"id", "theme", "color_mode", "motion_enabled", "starts_at", "ends_at"},
-    "contests": {"id", "display_number", "title", "description", "start_time", "end_time", "is_public", "is_ended", "is_exam_mode", "hide_ranking", "result_display_mode", "score_enabled", "scoreboard_freeze_enabled", "scoreboard_freeze_minutes", "created_at"},
+    "contests": {"id", "display_number", "banner_key", "title", "description", "start_time", "end_time", "is_public", "is_ended", "is_exam_mode", "hide_ranking", "result_display_mode", "score_enabled", "scoreboard_freeze_enabled", "scoreboard_freeze_minutes", "created_at"},
     "group_contests": {"id", "display_number", "group_id", "contest_id", "title", "description", "created_at"},
     "group_practices": {"id", "group_id", "title", "description", "start_time", "end_time", "created_at"},
     "users": {"id", "username", "password_hash", "is_admin", "submit_banned_until", "ban_reason", "profile_background_url", "profile_image_url", "selected_profile_badge_id", "selected_profile_background_id", "profile_message", "full_name", "student_id", "must_change_password", "is_deleted", "deleted_at", "created_at", "ac_rating", "ac_tier", "ac_rating_problem_sum", "ac_rating_solved_bonus", "solved_count"},

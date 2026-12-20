@@ -127,6 +127,7 @@ class Contest(Base):
     end_time = Column(DateTime(timezone=False), nullable=False)
     is_public = Column(Boolean, nullable=False, default=True)
     is_ended = Column(Boolean, nullable=False, default=False)
+    banner_key = Column(String(64), nullable=True)
     is_exam_mode = Column(Boolean, nullable=False, default=False)
     hide_ranking = Column(Boolean, nullable=False, default=False)
     result_display_mode = Column(String(30), nullable=False, default="full")

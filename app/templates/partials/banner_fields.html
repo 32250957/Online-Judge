@@ -1,0 +1,20 @@
+<div class="banner-fields" data-banner-editor {% if contest and contest.is_exam_mode %}data-exam{% endif %} data-limit="{{ banner_limit }}">
+    <label for="banner-mode">대회 배경</label>
+    <select id="banner-mode" name="banner_mode">
+        {% set choice = ('custom' if banner_style == 'custom' else contest.banner_key) if contest is defined and contest else 'auto' %}
+        {% for value, label in [('auto','자동 선택'), ('cubes','기본 큐브'), ('winter','겨울 풍경'), ('custom','이미지 업로드')] %}
+        <option value="{{ value }}" {% if value == choice %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+    </select>
+    <p class="hint">자동 선택 시 겨울·크리스마스 대회에는 겨울 풍경이 표시됩니다.</p>
+    <div data-upload-box>
+        <label for="banner-image">배너 이미지</label>
+        <input type="file" id="banner-image" name="banner_image" accept="image/png,image/jpeg,image/webp,image/gif" aria-describedby="banner-help">
+        <p id="banner-help" class="hint">PNG, JPG, WEBP, GIF · 최대 {{ banner_limit // 1048576 }}MB · 가로형 1600 × 440px 권장. 왼쪽에는 대회 제목이 표시됩니다.</p>
+    </div>
+    {% if banner_style == 'custom' %}<p class="hint">다른 배경으로 저장하면 현재 업로드한 이미지가 삭제됩니다.</p>{% endif %}
+    <div class="banner-preview" hidden>
+        <img alt="배경 미리보기"{% if banner_style == 'custom' %} data-current="/contests/{{ contest.id }}/banner"{% endif %}>
+        <b>{{ contest.title if contest is defined and contest else '대회 제목' }}</b>
+    </div>
+</div>

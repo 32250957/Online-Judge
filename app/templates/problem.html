@@ -35,9 +35,9 @@
 {% endif %}
 
 <section class="card text">
-<h2>문제</h2>{{ problem.description|rich_text }}
-<h2>입력</h2>{{ problem.input_description|rich_text }}
-<h2>출력</h2>{{ problem.output_description|rich_text }}
+<h2>문제</h2>{{ problem.description|statement_text }}
+<h2>입력</h2>{{ problem.input_description|statement_text }}
+<h2>출력</h2>{{ problem.output_description|statement_text }}
 </section>
 {% if problem.notes %}
 <section class="box">

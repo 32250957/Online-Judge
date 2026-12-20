@@ -4,13 +4,14 @@
     <h1>그룹</h1>
     {% if user %}<a class="button" href="/groups/new">그룹 만들기</a>{% endif %}
 </div>
-<form method="get" action="/groups" class="box search-box">
-    <label for="group-search">그룹 이름 검색</label>
+<form method="get" action="/groups" class="box search-box group-search">
+    <label for="group-search">{{ icon("find") }} 그룹 검색</label>
     <div class="inline-actions">
         <input id="group-search" type="search" name="q" value="{{ q or '' }}" placeholder="그룹 이름 입력">
         <button type="submit">검색</button>
         {% if q %}<a class="button secondary" href="/groups">초기화</a>{% endif %}
     </div>
+    <span class="hint">{{ "검색 결과" if q else "전체 그룹" }} <strong>{{ groups|length }}</strong>개</span>
 </form>
 {% if groups %}
 <div class="card scroll"><table class="group-list">
