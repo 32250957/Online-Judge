@@ -7,7 +7,7 @@
     <img class="winter" src="/static/winter.svg" alt="">
     {% else %}{% include "partials/cubes.html" %}{% endif %}
     <div class="intro">
-        <div class="kicker"><span class="pill">{{ phase_info.status }}</span>{{ '시험/평가 모드' if contest.is_exam_mode else 'GOJ 대회' }}</div>
+        <div class="kicker"><span class="pill">{{ phase_info.status }}</span>{% if not contest.is_public %}<span class="pill">비공개</span>{% endif %}{{ '시험/평가 모드' if contest.is_exam_mode else 'GOJ 대회' }}</div>
         <h1>{{ contest.title }}</h1>
         <p>{{ contest_period(contest) }}</p>
         <p class="countdown" id="timer" data-start="{{ contest_start_ms }}" data-end="{{ contest_end_ms }}"
@@ -79,6 +79,25 @@
             {% endif %}
             <p class="hint">상세 채점 메시지는 관리자에게만 보이고, 일반 참가자는 실행시간과 메모리만 확인할 수 있습니다.</p>
             <button type="submit">설정 저장</button>
+        </form>
+    </details>
+    {% endif %}
+    {% if user and user.is_admin and not group_contest %}
+    <details class="sub-box contest-access">
+        <summary>공개 범위 및 삭제</summary>
+        <form action="/admin/contests/{{ contest.id }}/visibility" method="post">
+            {% if contest.is_public %}
+            <p>비공개로 전환하면 관리자만 대회에 접근할 수 있어요. 기존 제출 기록은 유지됩니다.</p>
+            <button type="submit" name="visibility" value="private" class="secondary">비공개로 전환</button>
+            {% else %}
+            <p>공개하면 대회 목록에 표시되고 누구나 대회 페이지를 볼 수 있어요.</p>
+            <button type="submit" name="visibility" value="public">공개로 전환</button>
+            {% endif %}
+        </form>
+        <form action="/admin/contests/{{ contest.id }}/delete" method="post"
+              onsubmit="return confirmDanger(this, '대회를 삭제하겠습니다', '대회와 해당 제출, 채점 기록, 질문, 해설을 영구 삭제합니다. 레이팅이 바뀔 수 있습니다.');">
+            <p>이 대회의 제출, 채점 기록, 질문과 해설이 영구 삭제되며 레이팅이 바뀔 수 있어요. 문제 원본과 다른 제출은 유지됩니다.</p>
+            <button type="submit" class="danger">대회 삭제</button>
         </form>
     </details>
     {% endif %}

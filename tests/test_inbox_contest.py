@@ -1,0 +1,167 @@
+import re
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.models import (
+    AlgorithmTag, AuditLog, Contest, ContestEditorial, ContestProblem, ContestQuestion,
+    Group, GroupContest, JudgeJob, JudgeLog, Message, Problem, Submission, User,
+)
+from app.security import hash_password
+
+
+def login(client, username="student"):
+    def token(path):
+        return re.search(r'name="csrf-token" content="([^"]+)"', client.get(path).text)[1]
+    data = dict(username=username, password="test-password", csrf_token=token("/login"))
+    assert client.post("/login", data=data, follow_redirects=False).status_code == 303
+    return {"X-CSRF-Token": token("/problems")}
+
+
+@pytest.fixture
+def account(db, app_main):
+    password = hash_password("test-password")
+    db.add_all([User(id=1, username="student", password_hash=password),
+                User(id=2, username="operator", password_hash=password, is_admin=True)])
+    db.flush()
+    db.add(Group(id=1, owner_id=2, name="Class"))
+    db.commit()
+    with TestClient(app_main.app) as client:
+        yield client
+
+
+def test_inbox_owner_and_read_boundaries(db, account):
+    client = account
+    for i in range(1, 29):
+        db.add(Message(id=i, user_id=2 if i == 1 else 1, title=f"Mail {i}"))
+    db.commit()
+    assert client.get("/api/messages/unread").status_code == 401
+    headers = login(client)
+    assert 'data-unread="27"' in client.get("/problems").text
+    assert len(client.get("/messages").context["messages"]) == 25
+    assert len(client.get("/messages?page=2").context["messages"]) == 2
+    poll = client.get("/api/messages/unread")
+    assert poll.json() == {"unread": 27} and poll.headers["cache-control"] == "no-store"
+    assert client.post("/messages/2/read").status_code == 403
+    assert client.post("/messages/1/read", headers=headers).status_code == 404
+    for _ in range(2):
+        assert client.post("/messages/2/read", headers=headers).json() == {"unread": 26}
+    assert len(client.get("/messages?view=unread&page=2").context["messages"]) == 1
+    db.add(Message(id=29, title="New invite", user_id=1, message_type="group_invite",
+                   related_group_id=1, action_status="pending"))
+    db.commit()
+    client.post("/messages/read-all", data={"through": 28}, headers=headers)
+    assert client.get("/api/messages/unread").json() == {"unread": 1}
+    assert [x.id for x in client.get("/messages?view=pending").context["messages"]] == [29]
+    assert client.post("/messages/29/group-invite/reject", headers=headers).status_code == 200
+    assert client.get("/api/messages/unread").json() == {"unread": 0}
+    db.expire_all()
+    assert not db.get(Message, 1).is_read
+    assert db.get(Message, 29).action_status == "rejected"
+
+
+@pytest.fixture
+def event(db, app_main, account):
+    now = app_main.now()
+    db.add(Contest(id=1, title="Winter challenge", description="Round",
+                   start_time=now - timedelta(hours=1), end_time=now + timedelta(hours=1)))
+    db.add(AlgorithmTag(key="dp", name="DP"))
+    db.flush()
+    for i in range(1, 4):
+        db.add(Problem(id=i, title=f"Task {i}", tags="dp", tier=11, is_contest_only=i == 3,
+                       description="", input_description="", output_description="", origin_contest_id=1))
+        db.flush()
+        db.add(ContestProblem(contest_id=1, problem_id=i, label=chr(64 + i), order_index=i))
+    db.flush()
+    for i, (pid, cid) in enumerate([(1, 1), (2, 1), (2, None), (3, 1)], 1):
+        db.add(Submission(id=i, user_id=1, problem_id=pid, contest_id=cid, result="AC",
+                          judge_status="DONE", code="pass", language="python"))
+    db.commit()
+    return account
+
+
+def test_profile_counts_contest_solves_once_and_respects_visibility(db, event):
+    profile = event.get("/users/student").context
+    assert profile["solved_ids"] == [1, 2]
+    assert profile["rating_summary"]["solved_count"] == profile["tag_rows"][0]["count"] == 2
+    assert profile["ac_count"] == 3
+    assert sum(row["count"] for row in profile["difficulty_rows"]) == 2
+    db.get(Contest, 1).hide_ranking = True
+    db.commit()
+    assert event.get("/users/student").context["solved_ids"] == [2]
+    login(event)
+    assert event.get("/users/student").context["solved_ids"] == [1, 2]
+    assert 'data-pid="1" data-state="solved"' in event.get("/problems").text
+
+
+def test_private_contest_and_editorial_access(db, app_main, event):
+    db.get(Contest, 1).is_ended = True
+    path = Path("uploads/editorials/1/problem_1_abc.png")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"test image")
+    image = "/" + path.as_posix()
+    db.add(ContestEditorial(contest_id=1, problem_id=1, image_path=image))
+    db.commit()
+    assert event.get(image).status_code == 200
+    route = "/admin/contests/1/visibility"
+    with TestClient(app_main.app) as admin:
+        headers = login(admin, "operator")
+        assert admin.post(route, headers=headers, data={"visibility": "private"}).status_code == 200
+        assert "비공개" in admin.get("/contests").text
+        assert "공개로 전환" in admin.get("/contests/1").text
+        for username in (None, "student"):
+            if username:
+                h = login(event)
+                assert event.post(route, headers=h, data={"visibility": "public"}).status_code == 403
+                assert event.post("/admin/contests/1/delete", headers=h).status_code == 403
+            assert "Winter challenge" not in event.get("/contests").text
+            for url in ("/contests/1", "/contests/1/problems/A", image):
+                assert event.get(url, follow_redirects=False).status_code == 404
+        assert admin.post(route, headers=headers, data={"visibility": "public"}).status_code == 200
+        assert "Winter challenge" in event.get("/contests").text
+        db.add(GroupContest(group_id=1, contest_id=1, title="Class contest"))
+        db.commit()
+        assert admin.post(route, headers=headers, data={"visibility": "private"}).status_code == 404
+        assert admin.post("/admin/contests/1/delete", headers=headers,
+                          data={"confirm_text": "대회를 삭제하겠습니다"}).status_code == 404
+
+
+def test_delete_is_confirmed_idle_scoped_and_recalculates(db, event):
+    db.add_all([JudgeJob(submission_id=1), JudgeLog(submission_id=1),
+                Message(user_id=1, title="Notice", related_submission_id=1),
+                ContestQuestion(contest_id=1, user_id=1, content="Question"),
+                ContestEditorial(contest_id=1, problem_id=1, content="Answer")])
+    db.commit()
+    headers = login(event, "operator")
+    url = "/admin/contests/1/delete"
+    data = {"confirm_text": "대회를 삭제하겠습니다"}
+    assert event.post(url, headers=headers).status_code == 400
+    assert event.post(url, headers=headers, data=data).status_code == 409
+    db.query(JudgeJob).one().status = "DONE"
+    db.commit()
+    result = event.post(url, headers=headers, data=data, follow_redirects=False)
+    assert result.status_code == 303 and result.headers["location"] == "/contests"
+    db.expire_all()
+    for model in [Contest, ContestProblem, ContestQuestion, ContestEditorial, JudgeJob, JudgeLog]:
+        assert db.query(model).count() == 0
+    assert db.query(Message).one().related_submission_id is None
+    assert db.query(Problem).filter_by(origin_contest_id=None).count() == 3
+    assert db.query(Submission).one().id == 3
+    assert db.get(User, 1).solved_count == 1
+    assert db.query(AuditLog).filter_by(action="delete_contest").count() == 1
+
+
+def test_private_at_creation(db, account, app_main):
+    headers = login(account, "operator")
+    start = app_main.now() + timedelta(days=1)
+    data = dict(title="Draft round", description="Draft", private="on",
+                start_time=start.strftime("%Y-%m-%dT%H:%M"),
+                end_time=(start + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M"))
+    assert account.post("/admin/contests/new", headers=headers, data=data, follow_redirects=False).status_code == 303
+    contest = db.query(Contest).one()
+    assert not contest.is_public
+    with TestClient(app_main.app) as guest:
+        assert "Draft round" not in guest.get("/").text
+        assert guest.get(f"/contests/{contest.id}").status_code == 404

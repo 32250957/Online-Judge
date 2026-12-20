@@ -11,7 +11,7 @@
         {% set phase = contest_phase_info(contest) %}
         <tr class="contest-row">
             <td>{{ contest.display_number or contest.id }}</td>
-            <td><a href="/contests/{{ contest.id }}">{{ contest.title }}</a>{% if contest.is_exam_mode %}<br><span class="badge danger-badge">시험/평가 모드</span>{% endif %}</td>
+            <td><a href="/contests/{{ contest.id }}">{{ contest.title }}</a> {% if not contest.is_public %}<span class="badge">비공개</span>{% endif %}{% if contest.is_exam_mode %}<br><span class="badge danger-badge">시험/평가 모드</span>{% endif %}</td>
             <td><span class="badge badge-{{ phase.class }}">{{ phase.status }}</span></td>
             <td>{% if phase.remaining_seconds %}{{ phase.time_label }} {{ format_seconds_korean(phase.remaining_seconds) }}{% else %}{{ phase.time_label }}{% endif %}</td>
             <td>{{ contest_period(contest) }}</td>

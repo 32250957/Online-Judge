@@ -208,6 +208,51 @@
             if (list) filterRows();
         };
     });
+    const badge = $('.mail-count');
+    if (badge) {
+        const bell = badge.closest('a');
+        const total = $('[data-mail-total]');
+        const refresh = $('.mail-refresh');
+        // Serialize changes to keep a slow poll from restoring an outdated count.
+        let updates = Promise.resolve();
+        function updateInbox(item) {
+            updates = updates.then(async () => {
+                if (item && !item.classList.contains('unread')) return;
+                const warning = item?.querySelector('[role=alert]');
+                if (warning) warning.hidden = true;
+                try {
+                    const url = item ? '/messages/' + item.dataset.message + '/read' : '/api/messages/unread';
+                    const options = item ? {
+                        method: 'POST', headers: {'X-CSRF-Token': $('meta[name="csrf-token"]').content}
+                    } : {};
+                    const response = await fetch(url, {...options, cache:'no-store', signal:AbortSignal.timeout(10000)});
+                    if (!response.ok) throw new Error('Inbox unavailable');
+                    const {unread} = await response.json();
+                    if (!Number.isInteger(unread)) throw new Error('Unexpected inbox response');
+                    if (refresh && unread > Number(badge.dataset.unread)) refresh.hidden = false;
+                    badge.dataset.unread = unread;
+                    badge.textContent = unread > 99 ? '99+' : unread;
+                    badge.hidden = !unread;
+                    bell.setAttribute('aria-label', '메시지함' + (unread ? ', 안 읽은 메시지 ' + unread + '개' : ''));
+                    if (total) {
+                        total.textContent = unread;
+                        if (!unread) $('.mailbox form').hidden = true;
+                    }
+                    item?.classList.remove('unread');
+                } catch {
+                    if (warning) warning.hidden = false;
+                }
+            });
+        }
+        all('.mail-item.unread').forEach(item => item.addEventListener('toggle', () => {
+            if (item.open) updateInbox(item);
+        }));
+        const refreshBadge = () => { if (!document.hidden) updateInbox(); };
+        document.addEventListener('visibilitychange', refreshBadge);
+        window.addEventListener('pageshow', e => { if (e.persisted) refreshBadge(); });
+        setInterval(refreshBadge, 30000);
+    }
+
     if (!list) return;
     const rows = all('tr[data-pid]');
     const tabs = all('[data-view]');
