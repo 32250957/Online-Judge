@@ -1,4 +1,5 @@
 from pathlib import Path
+from collections import Counter
 import os
 import secrets
 import json
@@ -426,6 +427,7 @@ def problem_form_context(db: Session, **kwargs) -> dict:
 
 def tier_color_hex(group: str) -> str:
     return {
+        "master": "#9563dc",
         "ruby": "#d91e63",
         "diamond": "#4f6fff",
         "platinum": "#2bb8a5",
@@ -560,6 +562,24 @@ def save_user_profile_upload(file: UploadFile | None, kind: str) -> str:
     filename = save_validated_image_upload(file, Path("uploads/profiles"), f"{safe_kind}_")
     return f"/uploads/profiles/{filename}" if filename else ""
 
+def profile_calendar(ac_dates, today):
+    first_sunday = today - timedelta(weeks=52, days=(today.weekday() + 1) % 7)
+    days, months = [], []
+    longest = run = 0
+    for offset in range(370, -1, -1):
+        day = today - timedelta(days=offset)
+        count = ac_dates.get(day.isoformat(), 0)
+        run = run + 1 if count else 0
+        longest = max(longest, run)
+        if day < first_sunday:
+            continue
+        if day.day == 1:
+            months.append({"column": len(days) // 7 + 1, "month": day.month})
+        level = sum(count >= threshold for threshold in (1, 3, 5, 9))
+        days.append({"date": day.isoformat(), "count": count, "level": level})
+    return days, months, longest
+
+
 def build_user_profile_context(db: Session, request: Request, viewer: User | None, target: User, **extra) -> dict:
     submissions = db.query(Submission).filter(Submission.user_id == target.id, Submission.contest_id.is_(None)).order_by(Submission.id.desc()).all()
     solved_ids = sorted({s.problem_id for s in submissions if s.result == "AC"})
@@ -573,13 +593,18 @@ def build_user_profile_context(db: Session, request: Request, viewer: User | Non
     tried_only_problems = db.query(Problem).filter(Problem.id.in_(tried_only_ids)).order_by(Problem.id.asc()).all() if tried_only_ids else []
     rating_summary = user_rating_summary(db, target)
 
+    # The summary and detail views must describe the same solved problems, even after a contest.
+    tier_counts = Counter(int(problem.tier or 0) for problem in solved_problems)
+    group_counts = Counter(tier_group(problem.tier) for problem in solved_problems)
     tier_order = ["Ruby", "Diamond", "Platinum", "Gold", "Silver", "Bronze", "Unrated"]
+    if group_counts["master"]:
+        tier_order.insert(0, "Master")
     difficulty_rows = []
     total_solved = max(1, len(solved_ids))
     donut_parts = []
     start_deg = 0.0
     for name in tier_order:
-        count = rating_summary["distribution"].get(name, 0)
+        count = group_counts[name.lower()]
         percent = round(count * 100 / total_solved, 1) if solved_ids else 0
         group = name.lower()
         color = tier_color_hex(group)
@@ -606,33 +631,30 @@ def build_user_profile_context(db: Session, request: Request, viewer: User | Non
     tag_counts.sort(key=lambda row: (-row["rating"], -row["count"], row["tag"].name))
 
     # Fixed radar axes: 12 o'clock math, then clockwise.
-    radar_tag_keys = ["math", "implementation", "greedy", "string", "data_structures", "graphs", "dp", "geometry"]
+    radar_axes = [
+        ("math", "수학"), ("implementation", "구현"), ("greedy", "그리디"),
+        ("string", "문자열"), ("data_structures", "자료 구조"), ("graphs", "그래프"),
+        ("dp", "DP"), ("geometry", "기하학"),
+    ]
     tag_rating_by_key = {row["tag"].key: row["rating"] for row in tag_counts}
-    max_tag_rating = max([tag_rating_by_key.get(key, 0) for key in radar_tag_keys] + [1])
+    max_tag_rating = max((tag_rating_by_key.get(key, 0) for key, _ in radar_axes), default=0)
     radar_points = []
     radar_labels = []
     import math
-    for index, key in enumerate(radar_tag_keys):
-        angle = -math.pi / 2 + (2 * math.pi * index / len(radar_tag_keys))
+    for index, (key, label) in enumerate(radar_axes):
+        angle = -math.pi / 2 + (2 * math.pi * index / len(radar_axes))
+        dx, dy = math.cos(angle), math.sin(angle)
         rating = tag_rating_by_key.get(key, 0)
-        ratio = 0 if rating <= 0 else max(0.12, rating / max_tag_rating)
-        radius = 118 * ratio
-        x = 150 + math.cos(angle) * radius
-        y = 150 + math.sin(angle) * radius
-        lx = 150 + math.cos(angle) * 140
-        ly = 150 + math.sin(angle) * 140
-        radar_points.append(f"{x:.1f},{y:.1f}")
-        radar_labels.append({"label": key, "x": round(lx, 1), "y": round(ly, 1)})
-    tag_radar_points = " ".join(radar_points) if radar_points else "150,150"
+        radius = 110 * max(0.12, rating / max_tag_rating) if rating else 0
+        x, y = round(180 + dx * radius, 1), round(140 + dy * radius, 1)
+        radar_points.append(f"{x},{y}")
+        radar_labels.append({
+            "label": label, "rating": rating, "x": x, "y": y,
+            "lx": round(180 + dx * 145, 1), "ly": round(140 + dy * 128, 1),
+        })
+    tag_radar_points = " ".join(radar_points)
 
     difficulty_detail_rows = []
-    tier_counts = {int(problem.tier or 0): 0 for problem in solved_problems}
-    for problem in solved_problems:
-        try:
-            key = int(problem.tier or 0)
-        except (TypeError, ValueError):
-            key = 0
-        tier_counts[key] = tier_counts.get(key, 0) + 1
     for value in range(0, 32):
         count = tier_counts.get(value, 0)
         difficulty_detail_rows.append({
@@ -651,43 +673,15 @@ def build_user_profile_context(db: Session, request: Request, viewer: User | Non
             "group": tier_group(problem.tier),
         })
 
-    # Streak: day changes at 06:00 KST. The grid shows the latest 53 weeks.
+    # Keep reward calculations on the existing 371-day window. Align the visible calendar to Sunday.
     ac_dates = {}
     for submission in submissions:
         if submission.result == "AC" and submission.created_at:
             key = streak_day_key(submission.created_at)
             ac_dates[key] = ac_dates.get(key, 0) + 1
     today_key_dt = (datetime.now(APP_TIMEZONE) - timedelta(hours=6)).date()
-    start_date = today_key_dt - timedelta(days=370)
-    streak_days = []
-    for offset in range(371):
-        day = start_date + timedelta(days=offset)
-        count = ac_dates.get(day.isoformat(), 0)
-        if count <= 0:
-            level = 0
-        elif count <= 2:
-            level = 1
-        elif count <= 4:
-            level = 2
-        elif count <= 8:
-            level = 3
-        else:
-            level = 4
-        streak_days.append({"date": day.isoformat(), "count": count, "level": level})
     current_streak = current_solve_streak(ac_dates, today_key_dt)
-    longest_streak = 0
-    current_run = 0
-    for day in sorted(ac_dates):
-        # Easier: scan full grid range and count consecutive active days.
-        pass
-    longest_streak = 0
-    current_run = 0
-    for item in streak_days:
-        if item["count"] > 0:
-            current_run += 1
-            longest_streak = max(longest_streak, current_run)
-        else:
-            current_run = 0
+    streak_days, streak_months, longest_streak = profile_calendar(ac_dates, today_key_dt)
 
     language_order = ["python", "cpp", "java", "c"]
     language_counts = db.query(Submission.language, Submission.result, func.count(Submission.id)).filter(Submission.user_id == target.id).group_by(Submission.language, Submission.result).all()
@@ -741,8 +735,7 @@ def build_user_profile_context(db: Session, request: Request, viewer: User | Non
     if not background_preview_items:
         background_preview_items = []
 
-    user_rank = "-"
-    user_percentile = "-"
+    solved_stats = profile_solve_stats(db, solved_ids) if solved_ids else {}
 
     context = {
         "request": request,
@@ -777,8 +770,8 @@ def build_user_profile_context(db: Session, request: Request, viewer: User | Non
         "streak_days": streak_days,
         "current_streak": current_streak,
         "longest_streak": longest_streak,
-        "user_rank": user_rank,
-        "user_percentile": user_percentile,
+        "streak_months": streak_months,
+        "solved_stats": solved_stats,
     }
     context.update(extra)
     return context
@@ -2936,19 +2929,37 @@ def api_home_status(request: Request, db: Session = Depends(get_db)):
     }
 
 
+def regular_submissions(query):
+    """Use the public problem list's scope for both catalog and profile aggregates."""
+    return query.join(Problem, Submission.problem_id == Problem.id).filter(
+        Problem.is_public.is_(True), Problem.is_contest_only.is_(False),
+        Submission.contest_id.is_(None), Submission.practice_id.is_(None),
+        Submission.judge_status == "DONE", Submission.result.in_(("AC", "WA", "TLE", "MLE", "RE", "CE")),
+    )
+
+
+def profile_solve_stats(db: Session, problem_ids):
+    """Count each solver's attempts through their first accepted regular submission."""
+    attempts = regular_submissions(db.query(
+        Submission.problem_id, Submission.user_id, Submission.result,
+        func.row_number().over(partition_by=(Submission.problem_id, Submission.user_id),
+                               order_by=Submission.id).label("attempt"),
+    )).filter(Submission.problem_id.in_(problem_ids), Submission.user_id.is_not(None)).subquery()
+    first_ac = db.query(
+        attempts.c.problem_id, func.min(attempts.c.attempt).label("tries")
+    ).filter(attempts.c.result == "AC").group_by(attempts.c.problem_id, attempts.c.user_id).subquery()
+    rows = db.query(first_ac.c.problem_id, func.count(), func.avg(first_ac.c.tries)).group_by(first_ac.c.problem_id)
+    return {pid: {"solvers": count, "average": f"{avg:.2f}"} for pid, count, avg in rows}
+
+
 def catalog_stats(db: Session) -> dict[int, dict]:
-    """Aggregate completed regular submissions, excluding contest and class activity."""
     accepted = Submission.result == "AC"
-    rows = db.query(
+    rows = regular_submissions(db.query(
         Submission.problem_id,
         func.count(func.distinct(case((accepted, Submission.user_id)))),
         func.count(Submission.id),
         func.sum(case((accepted, 1), else_=0)),
-    ).join(Problem, Submission.problem_id == Problem.id).filter(
-        Problem.is_public.is_(True), Problem.is_contest_only.is_(False),
-        Submission.contest_id.is_(None), Submission.practice_id.is_(None),
-        Submission.judge_status == "DONE", Submission.result.in_(("AC", "WA", "TLE", "MLE", "RE", "CE")),
-    ).group_by(Submission.problem_id)
+    )).group_by(Submission.problem_id)
     return {
         pid: {"solvers": solvers, "total": total, "rate": f"{ac / total:.1%}"}
         for pid, solvers, total, ac in rows
@@ -5605,10 +5616,19 @@ def new_group_page(request: Request, db: Session = Depends(get_db)):
 
 
 @app.post("/groups/new")
-def create_group(request: Request, name: str = Form(...), description: str = Form(""), is_public: str | None = Form(None), db: Session = Depends(get_db)):
+def create_group(request: Request, name: str = Form(""), description: str = Form(""), is_public: str | None = Form(None), db: Session = Depends(get_db)):
     user = require_login(request, db)
-    if db.query(Group).filter(Group.name == name).first():
-        return templates.TemplateResponse("group_form.html", {"request": request, "user": user, "error": "이미 존재하는 그룹 이름입니다."})
+    name = name.strip()
+    error = None
+    if not name or len(name) > 100:
+        error = "그룹명은 1자 이상 100자 이하로 입력해 주세요."
+    elif db.query(Group).filter(Group.name == name).first():
+        error = "이미 존재하는 그룹 이름입니다."
+    if error:
+        return templates.TemplateResponse("group_form.html", {
+            "request": request, "user": user, "error": error, "group_name": name,
+            "description": description, "public": is_public == "on",
+        })
     group = Group(name=name, description=description, owner_id=user.id, is_public=is_public == "on")
     db.add(group)
     db.flush()

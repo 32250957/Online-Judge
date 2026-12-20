@@ -50,7 +50,7 @@ trap rollback ERR
 web_files=(
     app/static/{style.css,interactive-theme.js,goj.css,goj-admin.css,goj.js,goj.svg,winter.svg}
     app/templates/partials/{cubes,goj,password,banner_fields,admin_nav}.html
-    app/templates/{contest_detail,contests,group_detail,group_practice_detail,groups}.html
+    app/templates/{contest_detail,contests,group_detail,group_practice_detail,groups,group_form,user_profile}.html
     app/templates/{base,home,index,problem,submission,submissions}.html
     app/templates/{login,register,change_password,admin_users,board_list}.html
     app/templates/{admin,admin_problems,admin_audit_logs,contest_form}.html

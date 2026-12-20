@@ -1,13 +1,18 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>그룹 만들기</h2>
-{% if error %}<div class="error-box">{{ error }}</div>{% endif %}
-<form action="/groups/new" method="post" class="box small-form">
-    <label>그룹명</label>
-    <input type="text" name="name" required>
-    <label>설명</label>
-    <textarea name="description"></textarea>
-    <label><input type="checkbox" name="is_public" checked> 공개 그룹</label>
-    <button type="submit">그룹 생성</button>
-</form>
+<section class="auth group-create">
+    <h1>그룹 만들기</h1>
+    <form action="/groups/new" method="post" class="box">
+        <label for="group-name">그룹명</label>
+        <input id="group-name" type="text" name="name" maxlength="100" required
+               placeholder="예시 · 알고리즘 기초반" value="{{ group_name|default('') }}"
+               {% if error %}aria-invalid="true" aria-describedby="group-error"{% endif %}>
+        {% if error %}<p role="alert" id="group-error">{{ error }}</p>{% endif %}
+        <label for="group-description">설명 <span class="muted">(선택)</span></label>
+        <textarea id="group-description" name="description" placeholder="그룹의 목적이나 활동 내용을 적어 주세요.">{{ description|default('') }}</textarea>
+        <label class="remember"><input type="checkbox" name="is_public" {% if public|default(true) %}checked{% endif %}> 공개 그룹</label>
+        <button type="submit" class="btn primary">그룹 생성</button>
+    </form>
+    <a href="/groups">그룹 목록으로 돌아가기</a>
+</section>
 {% endblock %}

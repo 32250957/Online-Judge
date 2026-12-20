@@ -48,7 +48,7 @@
                             <span style="width: {{ rating_progress.percent }}%"></span>
                         </div>
                         <div class="profile-v3-progress-meta">
-                            {{ rating_progress.next_tier_name }} 승급까지 - {{ rating_progress.remaining }}
+                            {% if rating_progress.remaining %}{{ rating_progress.next_tier_name }} 승급까지 {{ rating_progress.remaining }}점{% else %}최고 등급 달성{% endif %}
                         </div>
 
                         <div class="profile-v3-solved-line">
@@ -77,7 +77,7 @@
 
         <section class="profile-tab-panel active" data-tab-panel="overview">
             <section class="profile-v3-card profile-v3-rating-card">
-                <div class="profile-v3-card-head">
+                <div class="rating-summary">
                     <div>
                         <div class="profile-v3-eyebrow"><span></span>RATING</div>
                         <div class="profile-v3-rating-title">
@@ -86,10 +86,6 @@
                         </div>
                     </div>
                     <div class="profile-v3-rank-stack">
-                        <div class="profile-v3-rank-card">
-                            <b>#{{ user_rank or '-' }}</b>
-                            <span>전체 상위 {{ user_percentile or '-' }}%</span>
-                        </div>
                         <div class="profile-v3-problem-rating-card">
                             <span>상위 100문제 난이도 합</span>
                             <b>{{ rating_summary.problem_rating }}</b>
@@ -99,24 +95,26 @@
 
                 <div class="profile-v3-rating-subtitle">
                     <b>상위 100문제의 난이도 합</b>
-                    <span>최근 해결한 일반 문제 기준으로 레이팅이 계산됩니다.</span>
+                    <span>해결한 일반 문제 중 난이도가 높은 순서로 최대 100문제를 반영합니다.</span>
                 </div>
 
+                {% if rating_problem_tiles %}
                 <div class="profile-v3-rating-grid">
                     {% for item in rating_problem_tiles %}
                     <div class="profile-v3-rating-tile tier-mini-{{ item.group }}">{{ item.short }}</div>
                     {% endfor %}
                 </div>
 
+                {% endif %}
                 <div class="profile-v3-bonus-row">
                     <div>
                         <b>해결한 문제 수로 획득한 레이팅</b>
                         
                     </div>
                     <div class="profile-v3-bonus-stats">
-                        <div><span>Solved</span><b>{{ solved_ids|length }}</b></div>
+                        <div><span>해결</span><b>{{ rating_summary.solved_count }}</b></div>
                         <i></i>
-                        <div><span>Rating</span><b>+{{ rating_summary.solved_bonus }}</b></div>
+                        <div><span>보너스</span><b>+{{ rating_summary.solved_bonus }}</b></div>
                     </div>
                 </div>
             </section>
@@ -127,20 +125,24 @@
                         <div class="profile-v3-icon-title">스트릭</div>
                         <h3>현재 {{ current_streak }}일</h3>
                     </div>
-                    <button class="profile-v3-select-button" type="button">최근 ▾</button>
+                    <span class="hint">최근 53주</span>
                 </div>
-                <div class="profile-v3-streak-wrap">
-                    <div class="profile-v3-weekdays">
-                        {% for day in ['S','M','T','W','T','F','S'] %}<span>{{ day }}</span>{% endfor %}
+                <div class="activity-chart">
+                    <div class="activity-labels" aria-hidden="true">
+                        {% for day in '일월화수목금토' %}<span>{{ day }}</span>{% endfor %}
                     </div>
-                    <div class="profile-v3-streak-grid">
-                        {% for day in streak_days %}
-                        <span class="streak-level-{{ day.level }}" title="{{ day.date }} · {{ day.count }}문제"></span>
-                        {% endfor %}
+                    <div class="activity-window" tabindex="0" role="region" aria-label="최근 53주 정답 제출 기록">
+                        <div class="activity-grid">
+                            {% for day in streak_days %}
+                            <span data-level="{{ day.level }}" title="{{ day.date }} · 정답 제출 {{ day.count }}건"></span>
+                            {% endfor %}
+                        </div>
+                        <div class="activity-months">
+                            {% for item in streak_months %}
+                            <small style="grid-column:{{ item.column }}">{{ item.month }}월</small>
+                            {% endfor %}
+                        </div>
                     </div>
-                </div>
-                <div class="profile-v3-months">
-                    {% for month in ['6월','7월','8월','9월','10월','11월','12월','2026','2월','3월','4월','5월'] %}<span>{{ month }}</span>{% endfor %}
                 </div>
                 <div class="profile-v3-streak-footer">
                     <b>최장 {{ longest_streak }}일 연속 문제 해결</b>
@@ -154,7 +156,7 @@
                         <div class="profile-v3-icon-title">난이도 분포</div>
                         <h3>{{ solved_ids|length }}문제 해결</h3>
                     </div>
-                    <button class="profile-v3-select-button" type="button" data-toggle-detail-difficulty>자세히</button>
+                    <button class="profile-v3-select-button" type="button" data-toggle-detail-difficulty aria-expanded="false">자세히</button>
                 </div>
                 <div class="profile-v3-two-column">
                     <div class="profile-v3-donut" style="--donut-gradient: {{ difficulty_donut_style }}" aria-hidden="true"></div>
@@ -186,29 +188,31 @@
             <section class="profile-v3-card profile-v3-tag-card">
                 <div class="profile-v3-icon-title">태그 분포</div>
                 <div class="profile-v3-two-column">
-                    <div class="profile-v3-radar" aria-hidden="true">
-                        <div class="profile-v3-radar-ring r1"></div>
-                        <div class="profile-v3-radar-ring r2"></div>
-                        <div class="profile-v3-radar-ring r3"></div>
-                        <svg viewBox="0 0 300 300" role="img" aria-label="태그 분포">
-                            <line x1="150" y1="30" x2="150" y2="270"></line>
-                            <line x1="30" y1="150" x2="270" y2="150"></line>
-                            <line x1="64" y1="64" x2="236" y2="236"></line>
-                            <line x1="236" y1="64" x2="64" y2="236"></line>
-                            <polygon points="{{ tag_radar_points }}"></polygon>
-                        </svg>
+                    <svg class="tag-chart" viewBox="0 0 360 280" role="img" aria-label="주요 8개 태그의 상대 레이팅">
+                        <g class="chart-grid">
+                            {% for radius in [27.5,55,82.5,110] %}
+                            <circle cx="180" cy="140" r="{{ radius }}"/>
+                            {% endfor %}
+                            {% for angle in [0,45,90,135] %}
+                            <line x1="180" y1="30" x2="180" y2="250" transform="rotate({{ angle }} 180 140)"/>
+                            {% endfor %}
+                        </g>
+                        <polygon points="{{ tag_radar_points }}"/>
                         {% for item in radar_labels %}
-                        <span class="radar-label" style="left: {{ item.x }}px; top: {{ item.y }}px;">{{ item.label }}</span>
+                        {% if item.rating %}<circle cx="{{ item.x }}" cy="{{ item.y }}" r="4"><title>{{ item.label }} · {{ item.rating }}</title></circle>{% endif %}
+                        <text x="{{ item.lx }}" y="{{ item.ly }}" text-anchor="middle" dominant-baseline="central">{{ item.label }}</text>
                         {% endfor %}
-                    </div>
-                    <div class="profile-v3-table profile-v3-tag-table tag-left-align">
+                    </svg>
+                    <div class="profile-v3-tag-table">
+                        {% if tag_rows %}
                         <div class="profile-v3-table-head"><span>태그</span><span>문제</span><span>비율</span><span>레이팅</span></div>
+                        {% endif %}
                         {% for row in tag_rows[:6] %}
                         <div class="profile-v3-table-row">
                             <span>#{{ row.tag.name }}</span>
-                            <b>{{ row.count }}</b>
+                            <b>{{ row.count }}<span class="compact-unit">문제</span></b>
                             <em>{{ row.percent }}%</em>
-                            <strong>{{ tier_badge(row.tier, small=True) }} {{ row.rating }}</strong>
+                            <strong class="tag-rating">{{ tier_badge(row.tier, small=True) }} <span>{{ row.rating }}</span></strong>
                         </div>
                         {% else %}
                         <div class="profile-v3-table-row empty"><span>태그 통계가 없습니다.</span></div>
@@ -220,29 +224,28 @@
 
         <section class="profile-tab-panel" data-tab-panel="problems">
             <section class="profile-v3-list-section">
-                <h2>{{ display_username(target) }}이 해결한 문제</h2>
-                <div class="profile-v3-sort-line" data-profile-sort-controls><b>정렬</b><button type="button" data-sort="id" class="active" data-direction="asc">ID <span class="sort-arrow">↓</span></button><button type="button" data-sort="tier" data-direction="desc">레벨 <span class="sort-arrow"></span></button><button type="button" data-sort="title" data-direction="asc">제목 <span class="sort-arrow"></span></button><button type="button" data-sort="solved" data-direction="desc">푼 사람 수 <span class="sort-arrow"></span></button><button type="button" data-sort="avg" data-direction="desc">평균 시도 <span class="sort-arrow"></span></button><button type="button" data-sort="random">랜덤 <span class="sort-arrow"></span></button></div>
+                <h2>{{ display_username(target) }}님이 해결한 문제</h2>
                 {% if solved_problems %}
+                <div class="profile-v3-sort-line" data-profile-sort-controls><b>정렬</b><button type="button" data-sort="id" class="active" data-direction="asc">ID <span class="sort-arrow">↑</span></button><button type="button" data-sort="tier" data-direction="desc">레벨 <span class="sort-arrow"></span></button><button type="button" data-sort="title" data-direction="asc">제목 <span class="sort-arrow"></span></button><button type="button" data-sort="solved" data-direction="desc">푼 사람 수 <span class="sort-arrow"></span></button><button type="button" data-sort="avg" data-direction="desc">평균 시도 <span class="sort-arrow"></span></button><button type="button" data-sort="random">랜덤 <span class="sort-arrow"></span></button></div>
                 <div class="profile-v3-solved-table">
-                    <div class="profile-v3-solved-head"><span>#</span><span>제목</span><span>푼 사람 수</span><span>평균 시도</span></div>
+                    <div class="profile-v3-solved-head"><span>#</span><span>제목</span><span>푼 사람 수</span><span title="일반 제출에서 첫 정답까지 시도한 평균 횟수">평균 시도</span></div>
                     <div data-solved-row-container>
                     {% for p in solved_problems %}
-                    <div class="profile-v3-solved-row-wrap" data-problem-row data-id="{{ p.id }}" data-tier="{{ p.tier or 0 }}" data-title="{{ p.title }}" data-solved="{{ p.solved_count or 0 }}" data-avg="{{ p.average_attempts or 0 }}">
+                    {% set stats = solved_stats.get(p.id) %}
+                    <div class="profile-v3-solved-row-wrap" data-problem-row data-id="{{ p.id }}" data-tier="{{ p.tier or 0 }}" data-title="{{ problem_title(p) }}" data-solved="{{ stats.solvers or 0 }}" data-avg="{{ stats.average or 0 }}">
                         <div class="profile-v3-solved-row">
                             <a class="profile-v3-problem-no" href="/problems/{{ p.id }}"><span class="tier-text tier-{{ tier_group(p.tier) }}">{{ tier_short(p.tier) }}</span><b>{{ p.id }}</b></a>
-                            <a class="profile-v3-problem-title" href="/problems/{{ p.id }}">{{ p.title }}</a>
-                            <span>{{ p.solved_count or '-' }}</span>
-                            <span>{{ p.average_attempts or '-' }}</span>
-                            <button type="button" class="profile-v3-tag-toggle" data-tag-toggle="{{ p.id }}" aria-label="태그 보기"><span class="profile-v3-tag-icon">🏷️</span></button>
+                            <a class="profile-v3-problem-title" href="/problems/{{ p.id }}">{{ problem_title(p) }}</a>
+                            <span>{{ stats.solvers or '-' }}</span>
+                            <span>{{ stats.average or '-' }}</span>
+                            <button type="button" class="profile-v3-tag-toggle" data-tag-toggle="{{ p.id }}" aria-label="태그 보기" aria-expanded="false"><span class="profile-v3-tag-icon">🏷️</span></button>
                         </div>
                         <div class="profile-v3-tag-panel" data-tag-panel="{{ p.id }}" hidden>
                             <div>
                             {% set tag_text = solved_problem_tag_map.get(p.id, '-') %}
-                            {% for tag in tag_text.split(', ') %}
-                                {% if tag and tag != '-' %}<span>#{{ tag }}</span>{% endif %}
-                            {% else %}
-                                <span>#태그 없음</span>
-                            {% endfor %}
+                            {% if tag_text and tag_text != '-' %}
+                                {% for tag in tag_text.split(', ') %}<span>#{{ tag }}</span>{% endfor %}
+                            {% else %}<span>태그 없음</span>{% endif %}
                             </div>
                         </div>
                     </div>
@@ -276,10 +279,17 @@
         <section class="profile-tab-panel" data-tab-panel="badges">
             <section class="profile-v3-list-section">
                 <h2>{{ display_username(target) }}의 배지</h2>
-                <div class="profile-v3-sort-line profile-v3-asset-sort"><b>정렬</b><button type="button" class="active">이름 ↓</button><button type="button">획득순</button><button type="button">최근 추가</button></div>
+                {% if badge_preview_items|length > 1 %}
+                <div class="profile-v3-sort-line profile-v3-asset-sort">
+                    <b>정렬</b>
+                    <button type="button" data-order="name" aria-pressed="false">이름순</button>
+                    <button type="button" data-order="earned" aria-pressed="false">획득한 항목 먼저</button>
+                    <button type="button" data-order="recent" aria-pressed="true" class="active">최근 추가</button>
+                </div>
+                {% endif %}
                 <div class="profile-v3-item-list">
                     {% for badge in badge_preview_items %}
-                    <div class="profile-v3-item-row"><div><span class="profile-v3-badge-icon">{% if badge.image %}<img src="{{ badge.image }}" alt="{{ badge.title }}">{% else %}{{ badge.icon }}{% endif %}</span><b>{{ badge.title }}</b><em>{{ badge.description }}</em></div><strong>{{ badge.earned }}</strong></div>
+                    <div class="profile-v3-item-row" data-earned="{{ badge.earned_bool|int }}" data-name="{{ badge.title }}"><div><span class="profile-v3-badge-icon">{% if badge.image %}<img src="{{ badge.image }}" alt="{{ badge.title }}">{% else %}{{ badge.icon }}{% endif %}</span><b>{{ badge.title }}</b><em>{{ badge.description }}</em></div><strong>{{ badge.earned }}</strong></div>
                     {% endfor %}
                 </div>
             </section>
@@ -288,12 +298,19 @@
         <section class="profile-tab-panel" data-tab-panel="backgrounds">
             <section class="profile-v3-list-section">
                 <h2>{{ display_username(target) }}의 배경</h2>
-                <div class="profile-v3-sort-line profile-v3-asset-sort"><b>정렬</b><button type="button" class="active">이름 ↓</button><button type="button">획득순</button><button type="button">최근 추가</button></div>
+                {% if background_preview_items|length > 1 %}
+                <div class="profile-v3-sort-line profile-v3-asset-sort">
+                    <b>정렬</b>
+                    <button type="button" data-order="name" aria-pressed="false">이름순</button>
+                    <button type="button" data-order="earned" aria-pressed="false">획득한 항목 먼저</button>
+                    <button type="button" data-order="recent" aria-pressed="true" class="active">최근 추가</button>
+                </div>
+                {% endif %}
                 <div class="profile-v3-item-list">
                     {% for bg in background_preview_items %}
-                    <div class="profile-v3-bg-row"><img src="{{ bg.image }}" alt="{{ bg.title }}"><div><b>{{ bg.title }}</b><em>조건 {{ bg.description }}</em></div><strong>{{ bg.earned }}</strong></div>
+                    <div class="profile-v3-bg-row" data-earned="{{ bg.earned_bool|int }}" data-name="{{ bg.title }}"><img src="{{ bg.image }}" alt="{{ bg.title }}"><div><b>{{ bg.title }}</b><em>조건 {{ bg.description }}</em></div><strong>{{ bg.earned }}</strong></div>
                     {% else %}
-                    <div class="profile-v3-item-row"><div><b>등록된 배경이 없습니다.</b><em>관리자 페이지에서 기본 지급 배경 또는 획득 조건 배경을 추가하세요.</em></div></div>
+                    <div class="profile-v3-item-row"><div><b>등록된 배경이 없습니다.</b><em>새 배경이 등록되면 여기에 표시됩니다.</em></div></div>
                     {% endfor %}
                 </div>
             </section>
@@ -397,6 +414,22 @@
 
 
 <script>
+const activityWindow = document.querySelector('.activity-window');
+if (activityWindow) activityWindow.scrollLeft = activityWindow.scrollWidth;
+document.querySelectorAll('.profile-v3-asset-sort').forEach((controls) => {
+    const list = controls.nextElementSibling;
+    const original = Array.from(list.children);
+    controls.querySelectorAll('button').forEach(button => button.addEventListener('click', () => {
+        const rows = original.slice();
+        if (button.dataset.order === 'name') rows.sort((a, b) => a.dataset.name.localeCompare(b.dataset.name, 'ko'));
+        if (button.dataset.order === 'earned') rows.sort((a, b) => Number(b.dataset.earned) - Number(a.dataset.earned));
+        list.replaceChildren(...rows);
+        controls.querySelectorAll('button').forEach(item => {
+            item.classList.toggle('active', item === button);
+            item.setAttribute('aria-pressed', String(item === button));
+        });
+    }));
+});
 document.querySelectorAll('[data-profile-tabs] button').forEach((button) => {
     button.addEventListener('click', () => {
         const target = button.dataset.tabTarget;
@@ -415,6 +448,8 @@ document.querySelectorAll('[data-tag-toggle]').forEach((button) => {
         const wrap = button.closest('.profile-v3-solved-row-wrap');
         const opened = panel.classList.toggle('open');
         panel.hidden = false;
+        button.setAttribute('aria-expanded', String(opened));
+        button.setAttribute('aria-label', opened ? '태그 숨기기' : '태그 보기');
         button.classList.toggle('active', opened);
         if (wrap) wrap.classList.toggle('tag-open', opened);
         if (!opened) {
@@ -457,7 +492,7 @@ if (sortControls) {
         });
         button.classList.add('active');
         const arrow = button.querySelector('.sort-arrow');
-        if (arrow && key !== 'random') arrow.textContent = direction === 'asc' ? '↓' : '↑';
+        if (arrow && key !== 'random') arrow.textContent = direction === 'asc' ? '↑' : '↓';
     };
     sortButtons.forEach((button) => {
         button.addEventListener('click', () => applySort(button, true));
@@ -473,6 +508,7 @@ if (detailButton) {
         const opened = detail && !detail.hidden;
         if (simple) simple.hidden = !opened;
         if (detail) detail.hidden = opened;
+        detailButton.setAttribute('aria-expanded', String(!opened));
         detailButton.textContent = opened ? '자세히' : '간단히';
     });
 }
