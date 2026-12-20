@@ -1,70 +1,53 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>관리자 페이지</h2>
-<p><a class="button" href="/admin/appearance">사이트 디자인 / 이벤트 기간 설정</a></p>
-<p><a class="button" href="/admin/security">관리자 보안 설정</a> <a class="button" href="/admin/audit-logs">운영 로그</a> <a class="button" href="/admin/permissions">권한 체계 점검</a> <a class="button" href="/admin/worker">채점 워커 상태</a> <a class="button" href="/admin/judge-queue">채점 큐 관리</a> <a class="button" href="/admin/performance">성능 점검</a></p>
-<div class="grid">
-    <div class="box"><h3>문제 수</h3><p class="big">{{ problem_count }}</p></div>
-    <div class="box"><h3>회원 수</h3><p class="big">{{ user_count }}</p></div>
-    <div class="box"><h3>제출 수</h3><p class="big">{{ submission_count }}</p><p class="hint">오늘 {{ today_submission_count }}건</p></div>
-    <div class="box"><h3>대회 수</h3><p class="big">{{ contest_count }}</p></div>
-    <div class="box"><h3>그룹 수</h3><p class="big">{{ group_count }}</p></div>
-</div>
-<div class="box judge-admin-panel">
-    <h3>채점 관리</h3>
-    <div class="grid">
-        <div class="box mini-card"><h4>활성 워커</h4><p class="big">{{ active_worker_count }}</p></div>
-        <div class="box mini-card"><h4>큐 대기</h4><p class="big">{{ judge_queue_counts.QUEUED }}</p></div>
-        <div class="box mini-card"><h4>큐 실행</h4><p class="big">{{ judge_queue_counts.RUNNING }}</p></div>
-        <div class="box mini-card"><h4>큐 실패</h4><p class="big danger-text">{{ judge_queue_counts.FAILED }}</p></div>
-        <div class="box mini-card"><h4>랭킹 캐시</h4><p class="big">{{ ranking_cache_size }}</p></div>
-        <div class="box mini-card"><h4>느린 요청</h4><p class="big">{{ slow_request_count }}</p></div>
+<div class="page-title">
+    <h1>관리자 대시보드</h1>
+    <div class="row">
+        <a class="btn" href="/admin/contests/new">{{ icon('contest') }} 대회 개최</a>
+        <a class="btn primary" href="/admin/problems/new">{{ icon('plus') }} 문제 추가</a>
     </div>
-    <a class="button" href="/admin/judge-queue">채점 큐 관리</a>
-    <form method="post" action="/admin/judge-queue/requeue-stuck" class="inline-actions">
-        <button type="submit">멈춘 채점 복구</button>
-    </form>
 </div>
-
-<div class="box">
-    <a class="button" href="/admin/problems/new">일반 문제 추가</a>
-    <a class="button" href="/admin/problems">전체 문제 관리</a>
-    <a class="button" href="/admin/algorithm-tags">알고리즘 태그 관리</a>
-    <a class="button" href="/admin/ratings">레이팅 재계산</a>
-    <a class="button" href="/admin/profile-assets">프로필 배경 / 배지 관리</a>
-    <a class="button" href="/admin/security">관리자 보안 설정</a>
-    <a class="button" href="/admin/notifications">알림 / 공지 관리</a>
-    <a class="button" href="/admin/audit-logs">운영 로그 / 감사 기록</a>
-    <a class="button" href="#admin-group-contests">그룹 대회 관리</a>
-    <a class="button" href="/admin/contests/new">대회 개최</a>
-    <a class="button" href="/admin/users">회원 관리 / 제출 제한</a>
-    <a class="button" href="/contests">대회 관리 / 질문 답변</a>
-    <a class="button" href="/groups">그룹 관리</a>
-    <a class="button" href="/admin/export/submissions.csv">제출 CSV 다운로드</a>
-    <a class="button" href="/admin/system">시스템 상태</a>
-    <a class="button" href="/admin/performance">성능 점검</a>
-    <a class="button" href="/admin/diagnostics">시스템 점검</a>
-    <a class="button" href="/admin/backups">백업 / 데이터 보존</a>
-</div>
-
-
-<div class="box">
-    <h3>최근 운영 로그</h3>
-    <table>
-        <thead><tr><th>시각</th><th>작업자</th><th>작업</th><th>요약</th></tr></thead>
-        <tbody>
-        {% for log in recent_audit_logs %}
-        <tr><td>{{ log.created_at }}</td><td>{{ log.actor_username or '-' }}</td><td><span class="badge">{{ log.action }}</span></td><td>{{ log.summary }}</td></tr>
-        {% else %}
-        <tr><td colspan="4">기록이 없습니다.</td></tr>
+<section class="overview-numbers" aria-label="운영 통계">
+    {% for label, number, href in [('문제',problem_count,'/admin/problems'),('회원',user_count,'/admin/users'),('제출',submission_count,'/submissions'),('대회',contest_count,'/contests'),('그룹',group_count,'/groups')] %}
+    <a class="card" href="{{ href }}">
+        <span>{{ label }}</span>
+        <b>{{ "{:,}".format(number) }}</b>
+        {% if label == '제출' %}<small>오늘 {{ "{:,}".format(today_submission_count) }}건</small>{% endif %}
+    </a>
+    {% endfor %}
+</section>
+<section class="card ops-health">
+    <div class="row heading"><h2>{{ icon('status') }} 채점 현황</h2><a class="more" href="/admin/judge-queue">큐 관리 →</a></div>
+    <dl>
+        {% for label, number in [('활성 워커',active_worker_count), ('대기',judge_queue_counts.QUEUED), ('실행 중',judge_queue_counts.RUNNING), ('실패',judge_queue_counts.FAILED), ('랭킹 캐시',ranking_cache_size), ('느린 요청',slow_request_count)] %}
+        <div><dt>{{ label }}</dt><dd{% if label == '활성 워커' %} class="{{ 'online' if number else 'alert' }}" data-worker-count{% elif label == '실패' and number %} class="alert"{% endif %}>{{ number }}{% if label == '활성 워커' %}개{% endif %}</dd></div>
         {% endfor %}
-        </tbody>
-    </table>
-    <p><a class="button" href="/admin/audit-logs">전체 운영 로그 보기</a></p>
-</div>
+    </dl>
+    <div class="row ops-foot">
+        <a href="/admin/worker">워커 상세 →</a>
+        <form method="post" action="/admin/judge-queue/requeue-stuck" onsubmit="return confirm('멈춘 채점을 다시 큐에 등록할까요?')">
+            <button type="submit" class="secondary">멈춘 채점 복구</button>
+        </form>
+    </div>
+</section>
 
-<div class="box highlight-box">
-    <h3>현재 대회 진행 중인 그룹</h3>
+<div class="ops-links">
+    {% for name, symbol, links in [
+        ('문제와 대회','problems',[('/admin/problems','전체 문제 관리'),('/admin/algorithm-tags','알고리즘 태그'),('/contests','대회 관리 및 질문'),('#admin-group-contests','그룹 대회 관리'),('/admin/export/submissions.csv','제출 CSV 다운로드')]),
+        ('회원과 그룹','group',[('/admin/users','회원 및 제출 제한'),('/groups','전체 그룹'),('/admin/ratings','레이팅 재계산'),('/admin/profile-assets','프로필 배경 및 배지'),('/admin/notifications','알림 및 공지')]),
+        ('사이트 운영','side',[('/admin/appearance','디자인 및 이벤트'),('/admin/system','시스템 상태'),('/admin/performance','성능 점검'),('/admin/diagnostics','시스템 점검'),('/admin/backups','백업 및 복구')]),
+        ('접근 및 기록','book',[('/admin/security','관리자 보안 설정'),('/admin/permissions','권한 체계 점검'),('/admin/audit-logs','운영 로그'),('#reviews','문제 공개 검토'),('#school-requests','분반 신청 관리')])
+    ] %}
+    <section class="card">
+        <h2>{{ icon(symbol) }} {{ name }}</h2>
+        {% for href,label in links %}<a href="{{ href }}">{{ label }} <span aria-hidden="true">→</span></a>{% endfor %}
+    </section>
+    {% endfor %}
+</div>
+<section class="task-list">
+    <h2>그룹 운영</h2>
+<details id="active-groups" class="box admin-task"{% if active_groups %} open{% endif %}>
+    <summary>현재 대회 진행 중인 그룹 <span class="pill violet">{{ active_groups|length }}</span></summary>
     <table>
         <thead><tr><th>그룹</th><th>소유자</th><th>상태</th></tr></thead>
         <tbody>
@@ -75,10 +58,10 @@
         {% endfor %}
         </tbody>
     </table>
-</div>
+</details>
 
-<div class="box">
-    <h3>그룹 대회 문제 일반 공개 검토</h3>
+<details id="reviews" class="box admin-task"{% if public_review_problems %} open{% endif %}>
+    <summary>그룹 대회 문제 일반 공개 검토 <span class="pill violet">{{ public_review_problems|length }}</span></summary>
     <table>
         <thead><tr><th>문제</th><th>출처 그룹</th><th>처리</th></tr></thead>
         <tbody>
@@ -96,10 +79,10 @@
         {% endfor %}
         </tbody>
     </table>
-</div>
+</details>
 
-<div class="box">
-    <h3>학교 분반 그룹 신청</h3>
+<details id="school-requests" class="box admin-task"{% if school_group_pending %} open{% endif %}>
+    <summary>학교 분반 그룹 신청 <span class="pill violet">{{ school_group_pending|length }}</span></summary>
     <table>
         <thead><tr><th>그룹</th><th>소유자</th><th>신청 사유</th><th>첨부</th><th>처리</th></tr></thead>
         <tbody>
@@ -119,11 +102,11 @@
         {% endfor %}
         </tbody>
     </table>
-</div>
+</details>
 
 
-<div id="admin-group-contests" class="box">
-    <h3>그룹 대회 관리</h3>
+<details id="admin-group-contests" class="box admin-task"{% if admin_group_contests %} open{% endif %}>
+    <summary>그룹 대회 관리 <span class="pill violet">{{ admin_group_contests|length }}</span></summary>
     <p class="hint">그룹이 삭제된 뒤 보존된 그룹 대회도 이곳에서만 확인할 수 있습니다.</p>
     <table>
         <thead><tr><th>그룹 내 번호</th><th>대회</th><th>그룹</th><th>상태</th><th>기간</th></tr></thead>
@@ -134,13 +117,29 @@
             <td>{% if item.contest %}<a href="/contests/{{ item.contest.id }}">{{ item.contest.title }}</a>{% else %}{{ item.title }}{% endif %}</td>
             <td>{% if item.group %}<a href="/groups/{{ item.group.id }}">{{ item.group.name }}</a>{% else %}<span class="badge">삭제됨</span>{% endif %}</td>
             <td>{% if item.contest %}{{ contest_status(item.contest) }}{% else %}-{% endif %}</td>
-            <td>{% if item.contest %}{{ item.contest.start_time }} ~ {{ item.contest.end_time }}{% else %}-{% endif %}</td>
+            <td>{% if item.contest %}{{ contest_period(item.contest) }}{% else %}-{% endif %}</td>
         </tr>
         {% else %}
         <tr><td colspan="5">등록된 그룹 대회가 없습니다.</td></tr>
         {% endfor %}
         </tbody>
     </table>
+</details>
+
+</section>
+<div class="box">
+    <h3>최근 운영 로그</h3>
+    <table>
+        <thead><tr><th>시각</th><th>작업자</th><th>작업</th><th>요약</th></tr></thead>
+        <tbody>
+        {% for log in recent_audit_logs %}
+        <tr><td>{{ log.created_at|kst_time }}</td><td>{{ log.actor_username or '-' }}</td><td><span class="badge">{{ log.action }}</span></td><td>{{ log.summary }}</td></tr>
+        {% else %}
+        <tr><td colspan="4">기록이 없습니다.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    <p><a class="button" href="/admin/audit-logs">전체 운영 로그 보기</a></p>
 </div>
 
 <div class="grid two">

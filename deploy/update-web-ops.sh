@@ -48,12 +48,13 @@ rollback() {
 }
 trap rollback ERR
 web_files=(
-    app/static/{style.css,interactive-theme.js,goj.css,goj.js,goj.svg,winter.svg}
-    app/templates/partials/{cubes,goj,password}.html
+    app/static/{style.css,interactive-theme.js,goj.css,goj-admin.css,goj.js,goj.svg,winter.svg}
+    app/templates/partials/{cubes,goj,password,banner_fields,admin_nav}.html
     app/templates/{contest_detail,contests,group_detail,group_practice_detail,groups}.html
     app/templates/{base,home,index,problem,submission,submissions}.html
     app/templates/{login,register,change_password,admin_users,board_list}.html
-    app/main.py tools/oj_ops.py
+    app/templates/{admin,admin_problems,admin_audit_logs,contest_form}.html
+    app/{main,models,schema}.py tools/oj_ops.py
 )
 for f in "${web_files[@]}"; do
     replace "$f" "/opt/oj/web/$f" 644
@@ -67,7 +68,7 @@ systemctl restart oj-web
 curl -fsS --max-time 10 --retry 10 --retry-connrefused --retry-delay 2 http://127.0.0.1:8000/login >/dev/null
 curl -fsS --max-time 10 http://127.0.0.1:8000/ -o "$saved/home-check.html"
 grep -q '/static/goj.css' "$saved/home-check.html"
-for asset in goj.css goj.js goj.svg winter.svg; do
+for asset in goj.css goj-admin.css goj.js goj.svg winter.svg; do
     curl -fsS --max-time 10 "http://127.0.0.1:8000/static/$asset" >/dev/null
 done
 systemctl is-active --quiet oj-api

@@ -123,6 +123,66 @@
         tick();
     }
 
+    const currentPage = $('.admin-nav [aria-current]');
+    if (currentPage) {
+        const nav = currentPage.parentElement;
+        nav.scrollLeft = currentPage.offsetLeft - nav.offsetLeft - (nav.clientWidth - currentPage.offsetWidth) / 2;
+    }
+    all('.ops-links a[href^="#"]').forEach(link => {
+        link.addEventListener('click', () => {
+            const task = document.getElementById(link.hash.slice(1));
+            if (task) task.open = true;
+        });
+    });
+
+    const banner = $('[data-banner-editor]');
+    if (banner) {
+        const mode = $('#banner-mode');
+        const upload = $('#banner-image');
+        const preview = $('.banner-preview');
+        const image = preview.querySelector('img');
+        const title = banner.closest('form').querySelector('[name=title]');
+        let url;
+        function showBanner() {
+            if (url) URL.revokeObjectURL(url);
+            url = null;
+            const custom = mode.value === 'custom';
+            $('[data-upload-box]').hidden = !custom;
+            if (!custom) upload.value = '';
+            upload.required = custom && !image.dataset.current;
+            upload.setCustomValidity('');
+            const file = upload.files[0];
+            if (file && file.size > Number(banner.dataset.limit)) {
+                upload.setCustomValidity('업로드할 수 있는 크기를 초과했습니다.');
+                upload.reportValidity();
+            } else if (file) {
+                url = URL.createObjectURL(file);
+            }
+            const winter = mode.value === 'winter' || (mode.value === 'auto' &&
+                !banner.hasAttribute('data-exam') && /christmas|크리스마스|겨울/i.test(
+                    title?.value ?? preview.querySelector('b').textContent
+                ));
+            const src = custom ? url || image.dataset.current : winter ? '/static/winter.svg' : null;
+            preview.hidden = !src;
+            if (src) image.src = src;
+            else image.removeAttribute('src');
+        }
+        image.onerror = () => {
+            if (url && image.src === url) {
+                preview.hidden = true;
+                upload.setCustomValidity('이미지를 읽을 수 없습니다. 다른 파일을 선택해 주세요.');
+                upload.reportValidity();
+            }
+        };
+        mode.addEventListener('change', showBanner);
+        upload.addEventListener('change', showBanner);
+        title?.addEventListener('input', () => {
+            preview.querySelector('b').textContent = title.value || '대회 제목';
+            if (mode.value === 'auto') showBanner();
+        });
+        showBanner();
+    }
+
     const list = $('#problem-list');
     const savedKey = 'saved:' + script.dataset.account;
     let saved = new Set();

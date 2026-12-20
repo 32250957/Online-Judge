@@ -169,7 +169,9 @@ td .mono { font-size:.875rem}
 .segments>.dim { font-size:.9rem }
 .catalog .metric { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap }
 .stats-note { color:var(--muted); font-size:.83rem; margin:16px 0 0 }
-.recent-posts { align-self:start }
+.recent-posts { display:flex; flex-direction:column }
+.no-posts { flex:1; display:grid; justify-items:center; align-content:center; gap:10px; min-height:110px; font-size:.92rem }
+.no-posts .icon { width:25px; height:25px; color:var(--violet) }
 .recent-posts .post { overflow-wrap:anywhere }
 .recent-posts .post small { flex-shrink:0 }
 .input,select { height:44px; padding:0 14px; border-radius:9px; border:1px solid var(--rule); background:var(--bg); font-size:.94rem; min-width:0}
@@ -225,12 +227,23 @@ dialog pre { max-height:40vh}
 @media(min-width:921px) {
 html.slim body { --width:78px}
 .slim aside { padding-inline:10px}
-.slim .brand { flex-direction:column; justify-content:center; padding:16px 0 6px; gap:8px}
-.slim .brand strong { display:none }
-.slim .brand a { display:block }
-.slim aside span,.slim aside small { display:none}
-.slim aside a,.slim .sys { justify-content:center; padding:0}
-.slim .sys { width:100%; height:28px}
+aside { overflow-x:hidden }
+.brand { position:relative; padding-left:10px }
+.brand a { grid-template-columns:36px auto }
+.fold { position:absolute; right:0; width:28px }
+.brand :is(span,strong), aside :is(nav,.pins,.sys) span, .pins small { white-space:nowrap }
+aside :is(nav,.pins) { grid-template-columns:minmax(0,1fr) }
+aside :is(nav,.pins) a { overflow:hidden }
+.slim .brand { padding-top:0 }
+.slim .brand a { transform:translateY(-5px) }
+.slim .fold { right:calc(50% - 14px); transform:translateY(21px) }
+.slim .brand :is(strong,span),.slim aside :is(nav,.pins,.sys) span,.slim .pins small { opacity:0; visibility:hidden }
+.slim :is(nav,.pins) a { padding-inline:17px }
+.slim .pins small { height:0; padding:0 }
+.slim .bottom { margin-inline:0; padding-left:0 }
+.slim .sys { padding-left:24px; height:28px; overflow:hidden }
+.slim .sys .icon { margin-left:-5px }
+.sys .dot { flex:none }
 }
 
 @media(max-width:1240px) {
@@ -283,9 +296,10 @@ aside { padding-inline:9px}
 body { --width:225px; padding-left:0}
 .mobile { display:flex}
 .fold { display:none}
-aside { transform:translateX(-102%); transition:transform .16s ease}
+aside { transform:translateX(-102%) }
 .open aside { transform:none}
-.open .shade { position:fixed; display:block; inset:0; background:#050812a8; z-index:4}
+.shade { position:fixed; display:block; inset:0; background:#050812a8; z-index:4; opacity:0; visibility:hidden }
+.open .shade { opacity:1; visibility:visible }
 body.open { overflow:hidden}
 .brand .mobile { font-size:24px}
 .brand { padding-left:11px}
@@ -725,4 +739,71 @@ body:has(.site-footer)>main { min-height:calc(100svh - 145px) }
     .group-list td:nth-child(7)::before { content:"회원 " }
     .group-list td:nth-child(7)::after { content:"명" }
     .board-row td:first-child::before,.contest-row td:first-child::before,.group-list tbody td:first-child::before { content:"#" }
+}
+
+/* Shared navigation and controls */
+.statement .formula-line { display:inline-block; width:100%; text-align:center; overflow-x:auto; vertical-align:middle; padding:.45em 0 }
+.statement .formula-line mjx-container { white-space:nowrap }
+.group-search.search-box { display:flex; align-items:center; gap:22px }
+.group-search.search-box>label { display:flex; gap:9px; align-items:center; margin:0; font-weight:650 }
+.group-search .icon { color:var(--violet) }
+.group-search.search-box .inline-actions { flex:1; max-width:none }
+.group-search .hint { margin:0 }
+.group-search strong { color:var(--ink) }
+@media(max-width:680px) {
+    .group-search.search-box { flex-wrap:wrap; justify-content:space-between; gap:12px }
+    .group-search.search-box .inline-actions { order:1; flex-basis:100% }
+}
+
+.custom-banner .contest-cover,.banner-preview img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover }
+.festival.custom-banner:after,.banner-preview:after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,#0b0e20ed,#0b0e20a6 52%,#0b0e2022); pointer-events:none }
+.festival.custom-banner .intro { text-shadow:0 1px 5px #101226; color:#fff }
+.festival.custom-banner .intro p:not(.countdown) { color:#f1f3ff }
+.banner-panel summary { font-weight:650; cursor:pointer }
+.banner-fields { margin:16px 0; max-width:830px }
+.banner-fields label { display:block; margin:12px 0 6px }
+.banner-fields select { min-width:200px }
+.banner-fields input[type=file] { width:100%; padding:12px }
+.banner-preview { position:relative; overflow:hidden; isolation:isolate; display:flex; align-items:center; margin-top:16px; min-height:110px; aspect-ratio:40/11; background:#14162d; border-radius:12px }
+.banner-preview[hidden] { display:none }
+.banner-preview b { position:relative; z-index:1; padding:5%; font-size:1.25rem; color:#fff }
+
+@media (prefers-reduced-motion:no-preference) {
+    body:not(.event-still) { --ease:cubic-bezier(.2,.75,.25,1); --slide:.28s var(--ease) }
+    body:not(.event-still) :is(button,a,summary) { transition:color .16s, background-color .18s, border-color .18s, box-shadow .2s, translate .18s var(--ease) }
+    body:not(.event-still) :is(tbody tr,input,select,textarea,.input) { transition:background-color .18s,border-color .18s }
+    body:not(.event-still) .tab-panel.active,body:not(.event-still) .account[open] .account-list,
+    body:not(.event-still) #quick-search[open] { animation:goj-enter .22s var(--ease) }
+    @keyframes goj-enter { from { opacity:0; translate:0 6px } }
+    @supports (interpolate-size:allow-keywords) {
+        body:not(.event-still) main details::details-content {
+            interpolate-size:allow-keywords; height:0; opacity:0; overflow:clip;
+            transition:height .24s var(--ease),opacity .18s,content-visibility .24s allow-discrete;
+        }
+        body:not(.event-still) main details[open]::details-content { height:auto; opacity:1 }
+    }
+    @media(min-width:921px) {
+        body:not(.event-still) { transition:padding-left var(--slide) }
+        body:not(.event-still) aside { transition:width var(--slide),padding var(--slide) }
+        body:not(.event-still) aside .fold { transition:right var(--slide),transform var(--slide),background-color .16s }
+        body:not(.event-still) aside .brand a { transition:transform var(--slide) }
+        body:not(.event-still) aside :is(span,strong,small) { transition:opacity .14s .1s,visibility .14s .1s }
+        .slim body:not(.event-still) aside :is(span,strong,small) { transition-delay:0s; transition-duration:.1s }
+        body:not(.event-still) aside :is(nav,.pins) a { transition:padding var(--slide),background-color .18s,border-color .18s,color .18s }
+    }
+    @media(max-width:920px) {
+        body:not(.event-still) aside { transition:transform var(--slide) }
+        body:not(.event-still) .shade { transition:opacity .22s,visibility .22s }
+    }
+}
+@media (hover:hover) {
+    :is(a,button).btn.primary:not(:disabled):hover,
+    main :is(button[type=submit],.button):not(:disabled,.danger,.danger-button,.secondary,.tab-button,.tabs *,.profile-v3 *):hover {
+        background:#a6ee44; border-color:#84c92d; color:#132009;
+        box-shadow:0 0 0 3px color-mix(in srgb,var(--lime) 24%,transparent),0 4px 12px #0002
+    }
+    @media(prefers-reduced-motion:no-preference) {
+        body:not(.event-still) :is(.btn.primary,button[type=submit],.button):not(:disabled,.tabs *):hover { translate:0 -2px }
+        body:not(.event-still) :is(.btn.primary,button[type=submit],.button):not(:disabled):active { translate:0 0 }
+    }
 }

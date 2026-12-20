@@ -1,8 +1,11 @@
 {% extends "base.html" %}
 {% block content %}
-{% set winter = not contest.is_exam_mode and ('christmas' in contest.title|lower or '크리스마스' in contest.title or '겨울' in contest.title) %}
-<section class="festival{% if winter %} snow{% endif %}">
-    {% if winter %}<img class="winter" src="/static/winter.svg" alt="">{% else %}{% include "partials/cubes.html" %}{% endif %}
+<section class="festival{% if banner_style == 'winter' %} snow{% elif banner_style == 'custom' %} custom-banner{% endif %}">
+    {% if banner_style == 'custom' %}
+    <img class="contest-cover" src="/contests/{{ contest.id }}/banner" alt="">
+    {% elif banner_style == 'winter' %}
+    <img class="winter" src="/static/winter.svg" alt="">
+    {% else %}{% include "partials/cubes.html" %}{% endif %}
     <div class="intro">
         <div class="kicker"><span class="pill">{{ phase_info.status }}</span>{{ '시험/평가 모드' if contest.is_exam_mode else 'GOJ 대회' }}</div>
         <h1>{{ contest.title }}</h1>
@@ -11,6 +14,16 @@
             data-clock="{{ server_now_ms }}" data-ended="{{ 1 if contest.is_ended else 0 }}"></p>
     </div>
 </section>
+{% if can_manage_contest %}
+{% if request.query_params.get('banner_saved') == '1' %}<p role="status" class="hint">배너 설정을 저장했습니다.</p>{% endif %}
+<details class="box banner-panel">
+    <summary>대회 배너 설정</summary>
+    <form action="/admin/contests/{{ contest.id }}/banner" method="post" enctype="multipart/form-data">
+        {% include "partials/banner_fields.html" %}
+        <button type="submit" class="btn primary">배너 저장</button>
+    </form>
+</details>
+{% endif %}
 <div class="box">
     {{ contest.description|rich_text }}
     <p class="hint">{{ phase_info.message }}</p>
@@ -84,8 +97,10 @@ function openTab(tabName) {
     if (history.replaceState) history.replaceState(null, "", `#${tabName}`);
 }
 window.addEventListener("DOMContentLoaded", () => {
-    const target = location.hash ? location.hash.substring(1) : "problems";
-    if (document.getElementById(target)) openTab(target);
+    const target = location.hash.slice(1);
+    if (target && Array.from(document.querySelectorAll(".tab-button")).some(button => button.dataset.tab === target)) {
+        openTab(target);
+    }
 });
 </script>
 

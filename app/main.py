@@ -896,6 +896,18 @@ def rich_text(value):
     return Markup(f'<div class="rich-text math-content">{rendered}</div>')
 
 
+def statement_text(value):
+    """Center standalone inline math without changing prose, math syntax or escaping."""
+    lines = []
+    for line in (value or "").splitlines():
+        text = escape(line)
+        if re.fullmatch(r"\s*(?:\$[^$\n]+\$|\\\((?:(?!\\\)).)+\\\))\s*", line):
+            text = Markup('<span class="formula-line">{}</span>').format(text)
+        lines.append(text)
+    return Markup('<div class="rich-text math-content">{}</div>').format(Markup("<br>\n").join(lines))
+
+
+templates.env.filters["statement_text"] = statement_text
 templates.env.filters["rich_text"] = rich_text
 templates.env.globals["language_label"] = language_label
 templates.env.globals["display_username"] = display_username
@@ -979,6 +991,7 @@ def verdict_code(submission: Submission) -> str:
 
 templates.env.globals["verdict_code"] = verdict_code
 templates.env.globals["result_label"] = result_label
+templates.env.globals["banner_limit"] = MAX_IMAGE_UPLOAD_BYTES
 templates.env.globals["account_hint"] = ACCOUNT_ALLOWED_HINT
 templates.env.globals["username_pattern"] = ACCOUNT_CHARACTERS + "{4,20}"
 
@@ -1072,7 +1085,7 @@ def format_kst(value: datetime | None, default: str = "-") -> str:
     converted = utc_to_kst(value)
     if converted is None:
         return default
-    return converted.strftime("%Y-%m-%d %H:%M:%S KST")
+    return converted.strftime("%Y.%m.%d %H:%M:%S KST")
 
 
 def format_plain_time(value: datetime | None, default: str = "-") -> str:
@@ -1083,7 +1096,7 @@ def format_plain_time(value: datetime | None, default: str = "-") -> str:
     """
     if value is None:
         return default
-    return value.strftime("%Y-%m-%d %H:%M:%S")
+    return value.strftime("%Y.%m.%d %H:%M:%S")
 
 
 templates.env.filters["kst_time"] = format_kst
@@ -2476,6 +2489,8 @@ def is_allowed_during_school_exam(lock: dict, path: str, method: str) -> bool:
         return True
 
     allowed_exact = {
+        f"/contests/{contest_id}/banner",
+        "/api/worker-count",
         f"/groups/{group_id}",
         f"/contests/{contest_id}",
     }
@@ -2522,7 +2537,7 @@ async def school_exam_lock_middleware(request: Request, call_next):
 @app.middleware("http")
 async def active_visitor_tracking_middleware(request: Request, call_next):
     path = request.url.path
-    if not path.startswith("/static/") and not path.startswith("/uploads/") and not path.startswith("/api/home-status"):
+    if not path.startswith(("/static/", "/uploads/", "/api/home-status", "/api/worker-count", "/api/front-status")):
         register_active_visitor(request)
     return await call_next(request)
 
@@ -2883,6 +2898,11 @@ def active_front_contest(db: Session, user: Optional[User]) -> Optional[Contest]
     if not (user and user.is_admin):
         query = query.filter(Contest.is_public == True)
     return query.order_by(Contest.end_time.asc(), Contest.id.desc()).first()
+
+
+@app.get("/api/worker-count")
+def worker_count(db: Session = Depends(get_db)):
+    return {"queue": {"active_workers": _active_worker_count(db)}}
 
 
 @app.get("/api/front-status")
@@ -3898,6 +3918,77 @@ def contests(request: Request, db: Session = Depends(get_db)):
     return templates.TemplateResponse("contests.html", {"request": request, "user": user, "contests": contests, "now": now(), "contest_status": contest_status})
 
 
+BANNER_PRESETS = {"auto", "cubes", "winter"}
+
+
+def banner_path(contest_id: int, key: str | None) -> Path | None:
+    if not re.fullmatch(r"[0-9a-f]{32}\.(?:png|jpg|webp|gif)", key or ""):
+        return None
+    return Path("uploads/contest_banners") / str(contest_id) / key
+
+
+def banner_style(contest: Contest) -> str:
+    path = banner_path(contest.id, contest.banner_key)
+    if path and path.is_file():
+        return "custom"
+    if contest.banner_key in {"winter", "cubes"}:
+        return contest.banner_key
+    if not contest.is_exam_mode and re.search("christmas|크리스마스|겨울", contest.title, re.I):
+        return "winter"
+    return "cubes"
+
+
+def commit_contest_banner(db, request, user, contest, mode, image):
+    previous = banner_path(contest.id, contest.banner_key)
+    uploaded = None
+    if image and image.filename:
+        mode = "custom"
+        key = save_validated_image_upload(image, Path("uploads/contest_banners") / str(contest.id))
+        uploaded = banner_path(contest.id, key)
+    elif mode in BANNER_PRESETS:
+        key = None if mode == "auto" else mode
+    elif mode == "custom" and previous and previous.is_file():
+        key = contest.banner_key
+    else:
+        raise HTTPException(status_code=400, detail="배너 이미지를 선택해 주세요.")
+    try:
+        contest.banner_key = key
+        audit_log(db, request, user, "contest.banner", "contest", contest.id, f"대회 배너 변경 ({mode})")
+        db.commit()
+    except Exception:
+        db.rollback()
+        if uploaded:
+            uploaded.unlink(missing_ok=True)
+        raise
+    if previous and previous.name != key:
+        previous.unlink(missing_ok=True)
+
+
+@app.post("/admin/contests/{contest_id}/banner")
+def set_contest_banner(contest_id: int, request: Request, banner_mode: str = Form("auto"),
+                       banner_image: UploadFile | None = File(None), db: Session = Depends(get_db)):
+    user = require_login(request, db)
+    contest = db.query(Contest).filter(Contest.id == contest_id).with_for_update().first()
+    if not contest:
+        raise HTTPException(status_code=404, detail="Contest not found")
+    require_contest_manager(user, contest, db)
+    commit_contest_banner(db, request, user, contest, banner_mode, banner_image)
+    return RedirectResponse(url=f"/contests/{contest_id}?banner_saved=1", status_code=303)
+
+
+@app.get("/contests/{contest_id}/banner")
+def get_contest_banner(contest_id: int, request: Request, db: Session = Depends(get_db)):
+    user = get_current_user(request, db)
+    contest = db.get(Contest, contest_id)
+    if not contest or (not contest.is_public and not can_manage_contest(user, contest, db)):
+        raise HTTPException(status_code=404, detail="Banner not found")
+    require_group_contest_access(user, contest, db)
+    path = banner_path(contest_id, contest.banner_key)
+    if not path or not path.is_file():
+        raise HTTPException(status_code=404, detail="Banner not found")
+    return FileResponse(path, headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+
 @app.get("/contests/{contest_id}", response_class=HTMLResponse)
 def contest_detail(contest_id: int, request: Request, db: Session = Depends(get_db)):
     user = get_current_user(request, db)
@@ -3935,6 +4026,7 @@ def contest_detail(contest_id: int, request: Request, db: Session = Depends(get_
     editorial_visible = contest_editorial_visible_to(user, contest, editorial_count)
 
     return templates.TemplateResponse("contest_detail.html", {
+        "banner_style": banner_style(contest) if contest.is_public or contest_manage_allowed else "cubes",
         "request": request,
         "user": user,
         "contest": contest,
@@ -4530,7 +4622,7 @@ async def restore_backup(request: Request, backup_file: UploadFile = File(...), 
 @app.get("/admin", response_class=HTMLResponse)
 def admin_page(request: Request, db: Session = Depends(get_db)):
     user = require_admin(request, db)
-    today_start = datetime(now().year, now().month, now().day)
+    today_start = local_to_utc(now().replace(hour=0, minute=0, second=0, microsecond=0))
     recent_submissions = db.query(Submission).order_by(Submission.id.desc()).limit(10).all()
     result_rows = db.query(Submission.result, func.count(Submission.id)).group_by(Submission.result).all()
     public_review_problems = db.query(Problem).filter(Problem.origin_type == "group_contest", Problem.review_status == "review_pending").order_by(Problem.id.asc()).all()
@@ -6294,11 +6386,14 @@ def delete_group_contest_route(group_id: int, group_contest_id: int, request: Re
         raise HTTPException(status_code=404, detail="Group contest not found")
     require_group_owner_or_admin(user, group)
     contest = db.query(Contest).filter(Contest.id == group_contest.contest_id).first() if group_contest.contest_id else None
+    old_banner = banner_path(contest.id, contest.banner_key) if contest is not None else None
     if contest is not None:
         delete_contest_tree(db, contest)
     else:
         db.delete(group_contest)
     db.commit()
+    if old_banner:
+        old_banner.unlink(missing_ok=True)
     return RedirectResponse(url=f"/groups/{group.id}#contests", status_code=303)
 
 
@@ -6513,7 +6608,7 @@ def new_contest_page(request: Request, db: Session = Depends(get_db)):
 
 
 @app.post("/admin/contests/new")
-def create_contest(request: Request, title: str = Form(...), description: str = Form(...), start_time: str = Form(...), end_time: str = Form(...), problem_ids: list[int] = Form(default=[]), problem_order: str = Form(""), is_exam_mode: str | None = Form(None), hide_ranking: str | None = Form(None), score_enabled: str | None = Form(None), scoreboard_freeze_enabled: str | None = Form(None), scoreboard_freeze_minutes: int = Form(0), result_display_mode: str = Form("full"), db: Session = Depends(get_db)):
+def create_contest(request: Request, banner_mode: str = Form("auto"), banner_image: UploadFile | None = File(None), title: str = Form(...), description: str = Form(...), start_time: str = Form(...), end_time: str = Form(...), problem_ids: list[int] = Form(default=[]), problem_order: str = Form(""), is_exam_mode: str | None = Form(None), hide_ranking: str | None = Form(None), score_enabled: str | None = Form(None), scoreboard_freeze_enabled: str | None = Form(None), scoreboard_freeze_minutes: int = Form(0), result_display_mode: str = Form("full"), db: Session = Depends(get_db)):
     user = require_admin(request, db)
     if is_exam_mode == "on":
         return render_contest_form(request, user, db, start_time, end_time, "시험/평가 모드는 학교 분반 승인 그룹의 그룹 대회에서만 사용할 수 있습니다.")
@@ -6535,8 +6630,14 @@ def create_contest(request: Request, title: str = Form(...), description: str = 
         contest.scoreboard_freeze_enabled = scoreboard_freeze_enabled == "on"
         contest.scoreboard_freeze_minutes = max(0, int(scoreboard_freeze_minutes or 0))
         contest.result_display_mode = "full"
-        db.commit()
+        if banner_mode != "auto" or (banner_image and banner_image.filename):
+            commit_contest_banner(db, request, user, contest, banner_mode, banner_image)
+        else:
+            db.commit()
         db.refresh(contest)
+    except HTTPException:
+        db.rollback()
+        raise
     except ValueError as exc:
         db.rollback()
         return render_contest_form(request, user, db, start_time, end_time, str(exc))

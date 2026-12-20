@@ -2,10 +2,11 @@
 {% block content %}
 <h2>대회 개최</h2>
 {% if error %}<div class="error-box">{{ error }}</div>{% endif %}
-<form action="/admin/contests/new" method="post" class="box">
+<form action="/admin/contests/new" method="post" class="box" enctype="multipart/form-data">
     <h3>대회 정보</h3>
     <label>대회명</label><input type="text" name="title" required>
     <label>대회 설명</label><textarea name="description" required></textarea>
+    {% include "partials/banner_fields.html" %}
     <label>대회 시작 시각</label><input type="datetime-local" name="start_time" value="{{ default_start }}" required>
     <label>대회 종료 시각</label><input type="datetime-local" name="end_time" value="{{ default_end }}" required>
 

@@ -62,11 +62,11 @@ def test_home_and_status_use_same_verdict(db, app_main):
                      judge_status="JUDGING", memory_kb=16588, created_at=datetime(2026, 12, 24, 20))
     db.add(job)
     db.commit()
-    assert app_main.home_recent_submission_logs(db)[0]["time"] == "12-25 05:00:00"
+    assert app_main.home_recent_submission_logs(db)[0]["time"] == "12.25 05:00:00"
     assert app_main.submission_status_payload(job)["verdict_label"] == "채점 중"
     with TestClient(app_main.app) as client:
         home = client.get("/").text
-        assert home.count("Unique notice") == 1 and 'href="/static/goj.svg"' in home
+        assert home.count("Unique notice") == 1 and 'href="/static/goj.svg?v=3"' in home
         assert "tex-svg.js" in home
         page = client.get("/submissions").text
         assert "16,588" in page and "채점 중" in page and "전체 제출" not in page
@@ -83,3 +83,19 @@ def test_contest_duration_and_local_dates(app_main):
     assert app_main.contest_period(contest) == "2026.12.25 10:00 – 22:00 KST"
     contest.end_time += timedelta(days=1)
     assert app_main.contest_period(contest) == "2026.12.25 10:00 – 2026.12.26 22:00 KST"
+
+
+def test_worker_and_standalone_math(db, app_main):
+    db.add(Problem(id=1101, title="수열", description=r"\(N+1\)", input_description=(
+        "정수 $N$을 입력한다.\n$0 < N < 10$\n<script>alert()</script>"), output_description=""))
+    db.commit()
+    with TestClient(app_main.app) as client:
+        for path in ("/", "/login", "/register", "/problems", "/problems/1101", "/submissions",
+                     "/contests", "/groups", "/boards/all"):
+            page = client.get(path)
+            assert page.status_code == 200 and page.text.count("data-worker-label") == 1, path
+        assert client.get("/api/worker-count").json()["queue"]["active_workers"] == 0
+        detail = client.get("/problems/1101").text
+        assert detail.count('class="formula-line"') == 2
+        assert "정수 $N$을" in detail and "$0 &lt; N &lt; 10$" in detail
+        assert "&lt;script&gt;" in detail

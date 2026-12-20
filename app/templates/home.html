@@ -95,7 +95,7 @@
     <section class="card recent-posts">
         <div class="row heading"><h2>최근 게시글</h2><a class="more" href="/boards/all">게시판 →</a></div>
         {% for post in board_posts %}<a class="row post" href="/boards/posts/{{ post.id }}">{{ post.title }}<small>{{ display_username(post.author) }}</small></a>
-        {% else %}<p class="dim">등록된 게시글이 없습니다.</p>{% endfor %}
+        {% else %}<p class="dim no-posts">{{ icon("board") }} 아직 새 게시글이 없습니다.</p>{% endfor %}
     </section>
     <section class="card" data-home-status-counts>
         <h2 class="heading">오늘의 GOJ</h2>

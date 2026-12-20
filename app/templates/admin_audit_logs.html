@@ -37,7 +37,7 @@
         {% for log in logs %}
         <tr>
             <td>{{ log.id }}</td>
-            <td>{{ log.created_at }}</td>
+            <td>{{ log.created_at|kst_time }}</td>
             <td>{% if log.actor_id %}<a href="/users/{{ log.actor_id }}">{{ log.actor_username or log.actor_id }}</a>{% else %}-{% endif %}</td>
             <td><span class="badge">{{ log.action }}</span></td>
             <td>{{ log.target_type }}{% if log.target_id %} #{{ log.target_id }}{% endif %}</td>

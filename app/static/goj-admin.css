@@ -1,0 +1,93 @@
+/* Administration uses the same theme variables as the learner pages. */
+.admin-nav {
+    display:flex; align-items:center; overflow:auto; gap:5px; padding:5px; margin:0 0 26px;
+    scrollbar-width:thin; background:var(--card); border:1px solid var(--rule); border-radius:13px
+}
+.admin-nav a { flex:none; color:var(--muted); font-weight:550; font-size:.91rem; padding:9px 15px; border-radius:9px }
+.admin-nav a[aria-current],.admin-nav a:hover { color:var(--ink); background:var(--on) }
+.admin-nav a[aria-current] { color:var(--lime) }
+.admin-nav + h2,.admin-nav + .page-title { margin-bottom:20px }
+.page-title,.page-title .row,.bulk-actions { flex-wrap:wrap; gap:10px }
+.page-title h1,.admin-nav + h2,.page-title h2 { font-size:clamp(1.35rem,3vw,1.8rem) }
+main .box { margin-block:16px }
+main .box h3 { margin:0 0 16px; font-size:1.07rem }
+main summary { cursor:pointer; font-weight:600; color:var(--secondary) }
+main summary:hover,main details[open]>summary { color:var(--violet) }
+main details[open]>summary { margin-bottom:14px }
+main input:not([type=radio],[type=checkbox]),main select { width:100%; min-width:0; max-width:100% }
+main table :is(input,select) { min-width:80px }
+main :is(th,td) { padding:10px 12px; height:46px; font-size:.88rem; vertical-align:middle }
+main th { white-space:nowrap; font-size:.84rem }
+main td .button,main td button { font-size:.83rem; min-height:34px; padding:6px 10px }
+main :is(.danger-box,.danger-zone) { border-color:color-mix(in srgb,var(--red) 42%,var(--rule)) }
+main :is(.danger-box,.danger-zone)>h3 { color:var(--red) }
+main .filter-grid,main .filter-form:not(.horizontal-filter) { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr)); align-items:end; gap:14px }
+main .filter-grid label { display:block; margin:0 0 6px }
+main .horizontal-filter>div { flex:1 1 180px }
+main .horizontal-filter .filter-actions { flex:0 0 auto }
+main .admin-user-tools details { border-top:1px solid var(--rule); margin-top:16px; padding-top:15px }
+main .bulk-actions { display:flex; align-items:center; margin-bottom:16px; padding:14px }
+main .bulk-actions input[name=new_password] { width:155px; margin-left:auto }
+main .bulk-actions button { margin:0; padding:8px 12px }
+main .user-list :is(th,td) { white-space:nowrap }
+main .user-list .user-row details[open] { min-width:210px; white-space:normal }
+main .user-list .user-row form { display:grid; gap:8px; margin-block:8px }
+main .user-row .stacked-inline-form { padding-top:10px; border-top:1px solid var(--rule) }
+main .user-row button { margin:0 }
+main .user-row td:last-child summary { color:var(--violet) }
+.overview-numbers,.ops-links,.batch-tools { display:grid; gap:14px; margin-bottom:20px }
+.overview-numbers { grid-template-columns:repeat(5,minmax(0,1fr)) }
+.overview-numbers a { padding:17px 20px; color:var(--muted); font-size:.89rem }
+.overview-numbers a:hover { border-color:var(--violet) }
+.overview-numbers b { display:block; margin-top:6px; font-size:1.65rem; color:var(--ink); font-variant-numeric:tabular-nums }
+.overview-numbers small { color:var(--green) }
+.ops-health { margin-bottom:20px }
+.ops-health .heading { justify-content:space-between }
+.ops-health h2,.ops-links h2 { display:flex; align-items:center; gap:9px; margin:0; font-size:1.06rem }
+.ops-health h2 .icon,.ops-links h2 .icon { color:var(--violet); width:19px }
+.ops-health dl { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); margin:20px 0; gap:14px 0 }
+.ops-health dl div { padding:0 16px; border-left:1px solid var(--rule) }
+.ops-health dl div:first-child { padding-left:0; border:0 }
+.ops-health dd { margin:6px 0 0; color:var(--ink); font-size:1.24rem; font-weight:650 }
+.ops-health dt { color:var(--muted) }
+.ops-health .online { color:var(--green) }
+.ops-health .alert { color:var(--red) }
+.ops-foot { justify-content:space-between; border-top:1px solid var(--rule); padding-top:14px; font-size:.9rem; color:var(--violet) }
+.ops-foot button { margin:0; font-size:.84rem; padding:6px 12px; min-height:34px }
+.ops-links { grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:28px }
+.ops-links .card { padding:18px 14px 12px }
+.ops-links h2 { margin:0 8px 10px; padding-bottom:14px; border-bottom:1px solid var(--rule) }
+.ops-links a { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:.9rem; padding:9px; border-radius:8px; color:var(--secondary) }
+.ops-links a span { color:var(--muted) }
+.ops-links a:hover { background:var(--on); color:var(--lime) }
+.admin-task { scroll-margin-top:92px }
+main .admin-task,.batch-tools .box { padding:16px var(--pad); margin:10px 0 }
+.admin-task .pill { margin-left:6px; padding:2px 9px }
+.batch-tools { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:12px; margin:0 }
+.batch-tools .box { margin:0 }
+.batch-tools fieldset { min-width:0 }
+@media (max-width:1170px) {
+    .ops-links { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .overview-numbers a { padding:14px }
+    .ops-health dl div { padding:0 10px }
+}
+@media (max-width:760px) {
+    .admin-nav { margin-bottom:18px }
+    .admin-nav a { font-size:.84rem; padding:8px 12px }
+    .overview-numbers,.ops-health dl { grid-template-columns:repeat(3,minmax(0,1fr)) }
+    .overview-numbers { gap:8px }
+    .overview-numbers a { padding:12px }
+    .overview-numbers b { font-size:1.28rem }
+    .ops-health dl div:nth-child(4) { border:0; padding-left:0 }
+    .ops-health dt { font-size:.81rem }
+    .ops-health .heading { flex-wrap:wrap }
+    .ops-links,.batch-tools { gap:10px }
+    .ops-links .card { padding:14px 6px 8px }
+    .ops-links h2 { font-size:.94rem; gap:5px }
+    .ops-links a { font-size:.84rem }
+    .ops-links a span { display:none }
+    .batch-tools { grid-template-columns:minmax(0,1fr) }
+    .page-title .btn { padding-inline:12px }
+    main .bulk-actions input[name=new_password] { margin-left:0; flex:1 1 140px }
+    main .grid.two { grid-template-columns:minmax(0,1fr) }
+}
