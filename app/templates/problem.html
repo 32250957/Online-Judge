@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="row headline">
-    <h1>{% if contest and link %}{{ link.label }}{% else %}{{ problem.id }}{% endif %}번 · {{ problem.title }}</h1>
-    {% if not contest and not practice %}{{ bookmark(problem.id) }}{% endif %}
+    <h1>{% if contest and link %}{{ link.label }}{% else %}{{ problem.id }}{% endif %}번 · {{ problem_title(problem) }}</h1>
+    {% if user and not contest and not practice %}{{ bookmark(problem.id) }}{% endif %}
 </div>
 <div class="tabs">
     <a class="sel" href="#statement">문제</a>
@@ -17,34 +17,13 @@
 {% if contest %}
 <div class="info-box">
     <b>대회:</b> <a href="/contests/{{ contest.id }}">{{ contest.title }}</a><br>
-    <b>시작:</b> {{ contest.start_time|plain_time }}<br>
-    <b>종료:</b> {{ contest.end_time|plain_time }}<br>
+    <b>대회 기간</b> {{ contest_period(contest) }}<br>
     {% set phase = phase_info if phase_info is defined else contest_phase_info(contest) %}
     <b>상태:</b> <span class="badge badge-{{ phase.class }}">{{ phase.status }}</span><br>
-    <b>남은 시간:</b> <span id="timer"></span>
+    <b>남은 시간:</b> <span id="timer" data-start="{{ contest_start_ms }}" data-end="{{ contest_end_ms }}"
+            data-clock="{{ server_now_ms }}" data-ended="{{ 1 if contest.is_ended else 0 }}"></span>
     <p class="hint">{{ phase.message }}</p>
 </div>
-<script>
-const serverNowAtLoad = Number({{ server_now_ms if server_now_ms is defined else 0 }});
-const browserNowAtLoad = Date.now();
-const startTime = Number({{ contest_start_ms if contest_start_ms is defined else 0 }});
-const endTime = Number({{ contest_end_ms if contest_end_ms is defined else 0 }});
-const manuallyEnded = {{ "true" if contest.is_ended else "false" }};
-function formatDuration(diff) {
-    const h = Math.floor(diff / 1000 / 60 / 60);
-    const m = Math.floor(diff / 1000 / 60) % 60;
-    const s = Math.floor(diff / 1000) % 60;
-    return `${h}시간 ${m}분 ${s}초`;
-}
-function updateTimer() {
-    const timer = document.getElementById("timer");
-    const nowMs = serverNowAtLoad ? serverNowAtLoad + (Date.now() - browserNowAtLoad) : Date.now();
-    if (manuallyEnded || nowMs > endTime) { timer.textContent = "대회 종료"; return; }
-    if (nowMs < startTime) { timer.textContent = `시작까지 ${formatDuration(startTime - nowMs)}`; return; }
-    timer.textContent = `종료까지 ${formatDuration(endTime - nowMs)}`;
-}
-updateTimer(); setInterval(updateTimer, 1000);
-</script>
 {% endif %}
 
 {% if practice and group %}

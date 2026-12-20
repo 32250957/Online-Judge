@@ -20,23 +20,25 @@
     </form>
 </details>
 {% elif board_type == 'all' %}
-<p class="hint">글쓰기는 공지, 자유, 홍보, 질문, 요청 탭에서 할 수 있습니다.</p>
+<p class="hint">{% if not user %}<a href="/login">로그인</a> 후 {% endif %}{% if user and user.is_admin %}공지, {% endif %}자유, 홍보, 질문, 요청 탭에서 글을 쓸 수 있습니다.</p>
+{% elif board_type == 'notice' %}
+<p class="hint">공지는 관리자만 작성할 수 있습니다.</p>
 {% elif not user %}
 <p class="hint">글을 작성하려면 로그인해야 합니다.</p>
 {% endif %}
 
-<table class="board-table">
+<div class="card scroll"><table class="board-table">
     <thead><tr><th>번호</th><th>분류</th><th>제목</th><th>작성자</th><th>작성일</th></tr></thead>
     <tbody>
     {% for post in posts %}
-    <tr class="{% if post.is_pinned %}pinned-row{% endif %}">
+    <tr class="board-row{% if post.is_pinned %} pinned-row{% endif %}">
         <td>{{ post.display_number or post.id }}</td>
         <td>{{ board_types.get(post.board_type, post.board_type) }}</td>
         <td><a href="/boards/posts/{{ post.id }}">{{ post.title }}</a></td>
         <td>{% if post.author and not post.author.is_deleted %}<a class="username-link" href="/users/{{ post.author.username }}">{{ display_username(post.author) }}</a>{% else %}{{ display_username(post.author) }}{% endif %}</td>
         <td>{{ post.created_at|kst_time }}</td>
     </tr>
-    {% else %}<tr><td colspan="5">게시글이 없습니다.</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="5" class="empty">게시글이 없습니다.</td></tr>{% endfor %}
     </tbody>
-</table>
+</table></div>
 {% endblock %}

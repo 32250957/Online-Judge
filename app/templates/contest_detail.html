@@ -6,8 +6,9 @@
     <div class="intro">
         <div class="kicker"><span class="pill">{{ phase_info.status }}</span>{{ '시험/평가 모드' if contest.is_exam_mode else 'GOJ 대회' }}</div>
         <h1>{{ contest.title }}</h1>
-        <p><span>{{ contest.start_time.strftime('%Y.%m.%d %H:%M') }}</span> – <span>{{ contest.end_time.strftime('%H:%M' if contest.start_time.date() == contest.end_time.date() else '%Y.%m.%d %H:%M') }} KST</span></p>
-        <p class="countdown" id="timer"></p>
+        <p>{{ contest_period(contest) }}</p>
+        <p class="countdown" id="timer" data-start="{{ contest_start_ms }}" data-end="{{ contest_end_ms }}"
+            data-clock="{{ server_now_ms }}" data-ended="{{ 1 if contest.is_ended else 0 }}"></p>
     </div>
 </section>
 <div class="box">
@@ -75,30 +76,6 @@
     {% endif %}
 </div>
 <script>
-const serverNowAtLoad = Number({{ server_now_ms }});
-const browserNowAtLoad = Date.now();
-const startTime = Number({{ contest_start_ms }});
-const endTime = Number({{ contest_end_ms }});
-const manuallyEnded = {{ "true" if contest.is_ended else "false" }};
-function formatDuration(diff) {
-    const h = Math.floor(diff / 1000 / 60 / 60);
-    const m = Math.floor(diff / 1000 / 60) % 60;
-    const s = Math.floor(diff / 1000) % 60;
-    return `${h}시간 ${m}분 ${s}초`;
-}
-function updateTimer() {
-    const timer = document.getElementById("timer");
-    const nowMs = serverNowAtLoad + (Date.now() - browserNowAtLoad);
-    if (manuallyEnded || nowMs > endTime) {
-        timer.textContent = "대회 종료";
-        return;
-    }
-    if (nowMs < startTime) {
-        timer.textContent = `시작까지 ${formatDuration(startTime - nowMs)}`;
-        return;
-    }
-    timer.textContent = `종료까지 ${formatDuration(endTime - nowMs)}`;
-}
 function openTab(tabName) {
     document.querySelectorAll(".tab-panel").forEach(panel => panel.classList.remove("active"));
     document.querySelectorAll(".tab-button").forEach(button => button.classList.remove("active"));
@@ -107,7 +84,6 @@ function openTab(tabName) {
     if (history.replaceState) history.replaceState(null, "", `#${tabName}`);
 }
 window.addEventListener("DOMContentLoaded", () => {
-    updateTimer(); setInterval(updateTimer, 1000);
     const target = location.hash ? location.hash.substring(1) : "problems";
     if (document.getElementById(target)) openTab(target);
 });

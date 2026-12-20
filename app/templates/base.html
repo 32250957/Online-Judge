@@ -11,15 +11,17 @@
     } catch {}
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="/static/goj.css?v=1">
+    <link rel="icon" type="image/svg+xml" href="/static/goj.svg">
+    <link rel="stylesheet" href="/static/goj.css?v=2">
     <link rel="stylesheet" href="/static/site-appearance.css?v=1">
     <script>
         window.MathJax = {
             tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']] },
+            svg: { fontCache: "local" },
             options: { enableMenu: true }
         };
     </script>
-    <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
     <script defer src="/static/math-copy.js"></script>
     <meta name="csrf-token" content="{{ csrf_token(request) }}">
     <meta http-equiv="Cache-Control" content="no-store">
@@ -29,14 +31,14 @@
 <body class="interactive-theme{% if site_appearance.theme == 'pepero' %} event-theme event-pepero event-{{ site_appearance.color_mode }}{% if not site_appearance.motion_enabled %} event-still{% endif %}{% endif %}">
 {% include "partials/pepero_background.html" %}
 {% if appearance_preview %}<div class="appearance-preview-notice" role="status">디자인 미리보기 · 실제 사이트에는 아직 적용되지 않습니다.</div>{% endif %}
-{% from "partials/goj.html" import icon, bookmark %}
+{% from "partials/goj.html" import icon, bookmark, goj_mark %}
 {% set path = request.url.path.split('/')[1] %}
 {% set pages = [('', '홈', 'home'), ('problems','문제','problems'), ('submissions','채점 현황','status'), ('contests','대회','contest'), ('groups','그룹','group'), ('boards/all','게시판','board')] %}
 {% set current = {'boards':'boards/all', 'my-submissions':'submissions'}.get(path,path) %}
 {% set labels = dict(login='로그인',register='회원가입',admin='관리자',users='프로필',messages='메시지함',queue='채점 큐') %}
 <aside id="goj-menu" aria-label="주 메뉴"{% if appearance_preview %} inert{% endif %}>
     <div class="brand">
-        <a href="/"><strong>GOJ</strong><span>Geumyeom Online Judge</span></a>
+        <a href="/" aria-label="GOJ · Geumyeom Online Judge">{{ goj_mark() }}<strong>GOJ</strong><span>Geumyeom Online Judge</span></a>
         <button type="button" class="square fold" aria-label="메뉴 접기 또는 펼치기">{{ icon('side') }}</button>
         <button type="button" class="mobile square" data-menu aria-label="메뉴 닫기">×</button>
     </div>
@@ -45,18 +47,22 @@
         <a href="/{{ url }}" title="{{ label }}" aria-label="{{ label }}"{% if current == url %} class="now" aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span></a>
         {% endfor %}
     </nav>
+    {% if user %}
     <div class="pins">
         <small>바로가기</small>
         <a href="/problems?view=saved" title="저장한 문제" aria-label="저장한 문제">{{ icon('save') }}<span>저장한 문제</span></a>
-        {% if user %}
         <a href="/my-submissions" title="내 제출" aria-label="내 제출">{{ icon('book') }}<span>내 제출</span></a>
         {% if user.is_admin %}<a href="/admin" title="관리자" aria-label="관리자">{{ icon('side') }}<span>관리자</span></a>{% endif %}
-        {% endif %}
     </div>
+    {% endif %}
     <div class="bottom">
         {% if queue_status is defined %}
         <div id="front-queue-card" data-worker-status class="sys{% if not queue_status.healthy %} worker-offline{% endif %}">
             <i class="dot"></i><span data-worker-label>{% if queue_status.healthy %}채점 워커 {{ queue_status.active_workers }}개 활성{% else %}채점 워커 응답 없음{% endif %}</span>
+        </div>
+        {% elif path in ['login','register'] %}
+        <div id="front-queue-card" data-worker-status class="sys worker-offline">
+            <i class="dot"></i><span data-worker-label>채점 워커 확인 중</span>
         </div>
         {% endif %}
         {% if user %}<a href="/queue" title="채점 큐" class="sys">{{ icon('status') }}<span>채점 큐{% if queue_status is defined %} · 대기 <b data-waiting-count>{{ queue_status.waiting.count }}개</b>{% endif %}</span></a>{% endif %}
@@ -67,7 +73,7 @@
     <button type="button" class="mobile square" data-menu aria-label="메뉴 열기" aria-controls="goj-menu" aria-expanded="false">{{ icon('menu') }}</button>
     <div class="crumb">{% for url,label,key in pages if current == url %}{{ label }}{% else %}{{ labels.get(path,'GOJ') }}{% endfor %}</div>
     <div class="tools">
-        <button class="quick" type="button" aria-label="문제 검색">{{ icon('find') }}<span>문제 번호 또는 제목으로 검색</span><kbd>/</kbd></button>
+        {% if request.url.path != "/problems" %}<button class="quick" type="button" aria-label="문제 검색">{{ icon('find') }}<span>문제 번호 또는 제목으로 검색</span><kbd>/</kbd></button>{% endif %}
         <button type="button" class="square mode" aria-label="화면 테마 전환">{{ icon('sun') }}{{ icon('moon') }}</button>
         {% if user %}
         <a class="square bell" href="/messages" aria-label="메시지함">{{ icon('bell') }}</a>
@@ -84,6 +90,7 @@
         {% endif %}
     </div>
 </header>
+{% if request.url.path != "/problems" %}
 <dialog id="quick-search" aria-label="문제 검색">
     <form action="/problems" class="row">
         <input type="search" name="q" placeholder="문제 번호 또는 제목" aria-label="문제 번호 또는 제목" autofocus required>
@@ -91,12 +98,20 @@
         <button class="square" formmethod="dialog" formnovalidate aria-label="닫기">×</button>
     </form>
 </dialog>
+{% endif %}
 <main{% if appearance_preview %} inert{% endif %}>
     {% block content %}{% endblock %}
 </main>
-<script src="/static/goj.js?v=1" data-account="{{ user.id if user else 'guest' }}" {% if appearance_preview %}data-preview{% endif %}></script>
+{% if not appearance_preview %}
+<footer class="site-footer">
+    <span>© Geumyeom Online Judge</span>
+    <a href="/boards/notice">공지사항</a>
+    <a href="/boards/request">문의 및 요청</a>
+</footer>
+{% endif %}
+<script src="/static/goj.js?v=2" data-account="{{ user.id if user else 'guest' }}" {% if appearance_preview %}data-preview{% endif %}></script>
 <script src="/static/admin-danger-confirm.js"></script>
-<script src="/static/interactive-theme.js?v=goj1"></script>
+<script src="/static/interactive-theme.js?v=goj2"></script>
 <script id="site-appearance-config" type="application/json">{{ dict(site_appearance, preview=appearance_preview)|tojson }}</script>
 <script src="/static/site-appearance.js?v=1"></script>
 <script>

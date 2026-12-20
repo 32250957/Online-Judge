@@ -104,8 +104,13 @@
             .replaceAll("'", '&#039;');
     }
 
+    let previousLogs;
     function renderLogs(logs) {
         if (!logBox || !Array.isArray(logs)) return;
+        const signature = JSON.stringify(logs);
+        if (previousLogs === signature) return;
+        previousLogs = signature;
+        window.MathJax?.typesetClear?.([logBox]);
         if (logs.length === 0) {
             logBox.innerHTML = '<tr><td colspan="6" class="empty">아직 제출이 없습니다.</td></tr>';
             return;
@@ -122,6 +127,7 @@
                 escapeHtml(log.result_code) + '">' + escapeHtml(log.result) + '</span></td>' +
                 '<td><span class="mono">' + escapeHtml(log.time) + '</span></td></tr>';
         }).join('');
+        window.MathJax?.typesetPromise?.([logBox]).catch(() => {});
     }
 
     async function refreshHomeStatus() {

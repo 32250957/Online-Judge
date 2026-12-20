@@ -27,3 +27,11 @@
 {% macro bookmark(pid) -%}
 <button type="button" data-bookmark="{{ pid }}" class="square bookmark" title="이 브라우저에 문제 저장" aria-label="문제 저장" aria-pressed="false">{{ icon('save') }}</button>
 {%- endmacro %}
+
+{% macro goj_mark() -%}
+<svg class="goj-mark" viewBox="0 0 96 76" aria-hidden="true" fill="currentColor">
+    <path d="M28 22 60 4a24 24 0 0 1 33 9c6 12-5 33-26 29l11-6a13 13 0 1 0-13-22L43 26q-8-4-15-4Z"/>
+    <path transform="rotate(180 48 38)" d="M28 22 60 4a24 24 0 0 1 33 9c6 12-5 33-26 29l11-6a13 13 0 1 0-13-22L43 26q-8-4-15-4Z"/>
+    <path fill="var(--mark)" d="M3 63C-7 43 14 15 39 27L66 40C82 47 100 31 93 13C103 33 82 61 57 49L30 36C14 29-4 45 3 63Z"/>
+</svg>
+{%- endmacro %}
