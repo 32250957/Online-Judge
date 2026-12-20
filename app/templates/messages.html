@@ -1,21 +1,69 @@
 {% extends "base.html" %}
+{% from "partials/goj.html" import icon %}
 {% block content %}
-<h2>메세지함</h2>
-{% for message in messages %}
-<section class="box {% if not message.is_read %}unread{% endif %}">
-    <h3>{{ message.title }}</h3>
-    <p class="hint">{{ message.created_at|kst_time }} / {{ message.message_type }}</p>
-    {{ message.content|rich_text }}
-    {% if message.message_type == "group_invite" and message.action_status == "pending" %}
-    <form class="inline-actions" action="/messages/{{ message.id }}/group-invite/accept" method="post"><button type="submit">초대 수락</button></form>
-    <form class="inline-actions" action="/messages/{{ message.id }}/group-invite/reject" method="post"><button type="submit">초대 거절</button></form>
-    {% elif message.action_status != "none" %}
-    <p><b>처리 상태:</b> {{ message.action_status }}</p>
-    {% endif %}
-    {% if message.related_group_id %}<p><a href="/groups/{{ message.related_group_id }}">관련 그룹 보기</a></p>{% endif %}
-    {% if message.related_submission_id %}<p><a href="/submissions/{{ message.related_submission_id }}">관련 제출 보기</a></p>{% endif %}
+{% set kinds = {
+    'group_invite': ('group', '그룹 초대'), 'group_notice': ('group', '그룹 공지'),
+    'contest_notice': ('contest', '대회 공지'), 'code_view': ('problems', '코드 열람'),
+    'rejudge_notice': ('status', '재채점'), 'site_notice': ('bell', '전체 공지')
+} %}
+<section class="mailbox">
+    <div class="page-title">
+        <h1>메시지함</h1>
+        <form method="post" action="/messages/read-all" {% if not unread_messages %}hidden{% endif %}>
+            <input type="hidden" name="through" value="{{ last_id }}">
+            <button class="btn secondary" type="submit">{{ icon('check') }}모두 읽음</button>
+        </form>
+    </div>
+    <div class="card">
+        <nav class="choice-tabs" aria-label="메시지 필터">
+            {% for key, label, count in [('', '전체', 0), ('unread', '안 읽음', unread_messages), ('pending', '초대 대기', pending)] %}
+            <a href="/messages{% if key %}?view={{ key }}{% endif %}" {% if key == view %}aria-current="page"{% endif %}>
+                {{ label }}{% if key %}<b {% if key == 'unread' %}data-mail-total{% endif %}>{{ count }}</b>{% endif %}
+            </a>
+            {% endfor %}
+        </nav>
+        <div role="status" class="mail-refresh" hidden>새 메시지가 도착했어요. <a href="/messages">목록 새로고침</a></div>
+        {% for m in messages %}
+        {% set glyph, label = kinds.get(m.message_type, ('group', '그룹 안내') if m.related_group_id else ('bell', '알림')) %}
+        <details class="mail-item{% if not m.is_read %} unread{% endif %}" data-message="{{ m.id }}">
+            <summary>
+                <span class="mail-icon">{{ icon(glyph) }}</span>
+                <span class="mail-heading">
+                    <small>{% if not m.is_read %}<span class="mail-state">안 읽음 · </span>{% endif %}{{ label }}{% if m.action_status in ['accepted', 'rejected', 'pending'] %} · {{ {'accepted':'수락함', 'rejected':'거절함', 'pending':'응답 대기'}[m.action_status] }}{% endif %}</small>
+                    <strong>{{ m.title }}</strong>
+                </span>
+                <time>{{ m.created_at|kst_time }}</time>
+                <span class="mail-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="mail-body">
+                <div>{{ m.content|rich_text }}</div>
+                <div class="mail-links">
+                    {% if m.message_type == 'group_invite' and m.action_status == 'pending' %}
+                    {% for action, title in [('accept','초대 수락'), ('reject','거절')] %}
+                    <form method="post" action="/messages/{{ m.id }}/group-invite/{{ action }}">
+                        <button type="submit" class="btn {{ 'primary' if loop.first else 'secondary' }}">{{ title }}</button>
+                    </form>
+                    {% endfor %}
+                    {% endif %}
+                    {% if m.related_group_id %}<a href="/groups/{{ m.related_group_id }}">그룹 보기 →</a>{% endif %}
+                    {% if m.related_submission_id %}<a href="/submissions/{{ m.related_submission_id }}">제출 보기 →</a>{% endif %}
+                </div>
+                <p role="alert" hidden>읽음 처리에 실패했어요. 메시지를 다시 열어 주세요.</p>
+            </div>
+        </details>
+        {% else %}
+        <div class="mail-empty">
+            {{ icon('check' if view == 'unread' else 'group' if view == 'pending' else 'bell') }}
+            {{ {'unread':'모든 메시지를 읽었어요.', 'pending':'응답을 기다리는 그룹 초대가 없어요.'}.get(view, '아직 받은 메시지가 없어요.') }}
+        </div>
+        {% endfor %}
+        {% if mail_pages > 1 %}
+        <nav class="mail-pages" aria-label="메시지 페이지">
+            {% if page > 1 %}<a href="?view={{ view }}&page={{ page-1 }}">이전</a>{% endif %}
+            {{ page }} / {{ mail_pages }}
+            {% if page < mail_pages %}<a href="?view={{ view }}&page={{ page+1 }}">다음</a>{% endif %}
+        </nav>
+        {% endif %}
+    </div>
 </section>
-{% else %}
-<p class="hint">받은 메세지가 없습니다.</p>
-{% endfor %}
 {% endblock %}

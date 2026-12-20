@@ -28,7 +28,7 @@
     </form>
     <div class="row segments">
         {% if user %}
-        <div class="tabs">
+        <div class="tabs choice-tabs" role="group" aria-label="문제 풀이 상태">
             {% for key,label in [('', '전체'), ('solved','해결'), ('tried','시도 중'), ('unsolved','미해결'), ('saved','저장')] %}
             <button type="button" data-view="{{ key }}">{{ label }}</button>
             {% endfor %}

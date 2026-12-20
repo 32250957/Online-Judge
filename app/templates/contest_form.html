@@ -4,6 +4,8 @@
 {% if error %}<div class="error-box">{{ error }}</div>{% endif %}
 <form action="/admin/contests/new" method="post" class="box" enctype="multipart/form-data">
     <h3>대회 정보</h3>
+    <label><input type="checkbox" name="private" {% if private %}checked{% endif %}> 비공개로 만들기</label>
+    <p class="hint">비공개 대회는 OJ 관리자만 볼 수 있어요. 대회 상세에서 공개로 전환할 수 있어요.</p>
     <label>대회명</label><input type="text" name="title" required>
     <label>대회 설명</label><textarea name="description" required></textarea>
     {% include "partials/banner_fields.html" %}

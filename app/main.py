@@ -19,7 +19,7 @@ from typing import Optional
 from markupsafe import Markup, escape
 
 from fastapi import FastAPI, Depends, Request, Form, HTTPException, UploadFile, File, Query
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -581,14 +581,21 @@ def profile_calendar(ac_dates, today):
 
 
 def build_user_profile_context(db: Session, request: Request, viewer: User | None, target: User, **extra) -> dict:
-    submissions = db.query(Submission).filter(Submission.user_id == target.id, Submission.contest_id.is_(None)).order_by(Submission.id.desc()).all()
+    # Count visible attempts in the language breakdown. Only ordinary problems
+    # contribute to rating, solved lists, streaks and tag progress.
+    visible = db.query(Submission) if viewer and viewer.id == target.id else visible_submissions_query(db, viewer)
+    visible = visible.filter(Submission.user_id == target.id)
+    attempts = visible.join(Problem, Submission.problem_id == Problem.id).filter(Problem.is_contest_only.is_(False))
+    if not viewer or (viewer.id != target.id and not viewer.is_admin):
+        attempts = attempts.filter(Problem.is_public.is_(True))
+    submissions = attempts.with_entities(Submission.problem_id, Submission.result, Submission.created_at).all()
     solved_ids = sorted({s.problem_id for s in submissions if s.result == "AC"})
     solved_set = set(solved_ids)
     tried_ids = sorted({s.problem_id for s in submissions})
     tried_only_ids = sorted(set(tried_ids) - solved_set)
     wrong_count = sum(1 for s in submissions if s.result not in {"AC", "JUDGING", "WAITING"})
     ac_count = sum(1 for s in submissions if s.result == "AC")
-    result_rows = db.query(Submission.result, func.count(Submission.id)).filter(Submission.user_id == target.id).group_by(Submission.result).all()
+    result_rows = list(Counter(s.result for s in submissions).items())
     solved_problems = db.query(Problem).filter(Problem.id.in_(solved_ids)).order_by(Problem.tier.desc(), Problem.id.asc()).all() if solved_ids else []
     tried_only_problems = db.query(Problem).filter(Problem.id.in_(tried_only_ids)).order_by(Problem.id.asc()).all() if tried_only_ids else []
     rating_summary = user_rating_summary(db, target)
@@ -684,7 +691,8 @@ def build_user_profile_context(db: Session, request: Request, viewer: User | Non
     streak_days, streak_months, longest_streak = profile_calendar(ac_dates, today_key_dt)
 
     language_order = ["python", "cpp", "java", "c"]
-    language_counts = db.query(Submission.language, Submission.result, func.count(Submission.id)).filter(Submission.user_id == target.id).group_by(Submission.language, Submission.result).all()
+    language_counts = visible.with_entities(Submission.language, Submission.result, func.count(Submission.id)).group_by(
+        Submission.language, Submission.result).all()
     raw_language_rows = {}
     for language, result, count in language_counts:
         raw_language_rows.setdefault(language or "unknown", []).append((result, count))
@@ -856,7 +864,6 @@ Path("uploads/editorials").mkdir(parents=True, exist_ok=True)
 Path("uploads/school_group_requests").mkdir(parents=True, exist_ok=True)
 Path("uploads/profile_assets").mkdir(parents=True, exist_ok=True)
 Path("uploads/profiles").mkdir(parents=True, exist_ok=True)
-app.mount("/uploads/editorials", StaticFiles(directory="uploads/editorials"), name="editorial_uploads")
 app.mount("/uploads/profile_assets", StaticFiles(directory="uploads/profile_assets"), name="profile_asset_uploads")
 app.mount("/uploads/profiles", StaticFiles(directory="uploads/profiles"), name="profile_uploads")
 
@@ -875,7 +882,13 @@ def site_appearance_context(request: Request) -> dict:
     return {"site_appearance": snapshot, "appearance_preview": False}
 
 
-templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"), context_processors=[site_appearance_context])
+def inbox_context(request: Request) -> dict:
+    db = getattr(request.state, "template_db", None)
+    uid = request.scope.get("session", {}).get("user_id")
+    return {"unread_messages": unread_count(db, uid) if db is not None and uid else 0}
+
+
+templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"), context_processors=[site_appearance_context, inbox_context])
 
 
 def rich_text(value):
@@ -964,7 +977,7 @@ RESULT_LABELS = {
 
 # v37 performance helpers
 RANKING_CACHE_TTL_SECONDS = 5
-RANKING_CACHE: dict[int, dict] = {}
+RANKING_CACHE: dict[tuple[int, str], dict] = {}
 SLOW_REQUEST_THRESHOLD_MS = 800
 SLOW_REQUESTS: list[dict] = []
 
@@ -1279,16 +1292,29 @@ def delete_submission_tree(db: Session, submission: Submission) -> None:
 
 
 def delete_contest_tree(db: Session, contest: Contest) -> None:
-    submission_ids = [row[0] for row in db.query(Submission.id).filter(Submission.contest_id == contest.id).all()]
-    if submission_ids:
-        db.query(JudgeJob).filter(JudgeJob.submission_id.in_(submission_ids)).delete(synchronize_session=False)
-        db.query(JudgeLog).filter(JudgeLog.submission_id.in_(submission_ids)).delete(synchronize_session=False)
-        db.query(Submission).filter(Submission.id.in_(submission_ids)).delete(synchronize_session=False)
+    submissions = db.query(Submission).filter(Submission.contest_id == contest.id)
+    submission_ids = submissions.with_entities(Submission.id)
+    jobs = db.query(JudgeJob).filter(JudgeJob.submission_id.in_(submission_ids))
+    if jobs.filter(JudgeJob.status.in_(("QUEUED", "RUNNING"))).first():
+        raise HTTPException(status_code=409, detail="대기 중이거나 채점 중인 제출이 있어요. 채점이 끝난 뒤 다시 시도해 주세요.")
+    affected = db.query(User).filter(User.id.in_(submissions.filter_by(result="AC").with_entities(Submission.user_id))).all()
+    db.query(Message).filter(Message.related_submission_id.in_(submission_ids)).update(
+        {Message.related_submission_id: None}, synchronize_session=False)
+    db.query(Problem).filter_by(origin_contest_id=contest.id).update(
+        {Problem.origin_contest_id: None}, synchronize_session=False)
+    jobs.delete(synchronize_session=False)
+    db.query(JudgeLog).filter(JudgeLog.submission_id.in_(submission_ids)).delete(synchronize_session=False)
+    submissions.delete(synchronize_session=False)
+    for target in affected:
+        recalculate_user_rating(db, target)
     db.query(ContestQuestion).filter(ContestQuestion.contest_id == contest.id).delete(synchronize_session=False)
     db.query(ContestEditorial).filter(ContestEditorial.contest_id == contest.id).delete(synchronize_session=False)
     db.query(ContestProblem).filter(ContestProblem.contest_id == contest.id).delete(synchronize_session=False)
     db.query(GroupContest).filter(GroupContest.contest_id == contest.id).delete(synchronize_session=False)
     db.delete(contest)
+    for key in tuple(RANKING_CACHE):
+        if key[0] == contest.id:
+            RANKING_CACHE.pop(key, None)
 
 
 def delete_problem_tree(db: Session, problem: Problem) -> None:
@@ -2099,9 +2125,10 @@ def render_contest_404(request: Request, user: Optional[User], contest: Optional
     }, status_code=404)
 
 
-def render_contest_form(request, user, db, start_time=None, end_time=None, error=None):
+def render_contest_form(request, user, db, start_time=None, end_time=None, error=None, private=None):
     default_start_dt, default_end_dt = default_event_times()
     return templates.TemplateResponse("contest_form.html", {
+        "private": private == "on",
         "request": request,
         "user": user,
         "problems": db.query(Problem).order_by(Problem.is_contest_only.asc(), Problem.id.asc()).all(),
@@ -2345,6 +2372,8 @@ def require_group_contest_problem_create_allowed(user: User, contest: Contest, d
 def require_group_contest_access(user: Optional[User], contest: Contest, db: Session) -> None:
     group_contest = db.query(GroupContest).filter(GroupContest.contest_id == contest.id).first()
     if group_contest is None:
+        if not contest.is_public and not (user and user.is_admin):
+            raise HTTPException(status_code=404, detail="Contest not found")
         return
     if user is None:
         raise HTTPException(status_code=403, detail="그룹 회원만 접근할 수 있는 대회입니다.")
@@ -2530,7 +2559,7 @@ async def school_exam_lock_middleware(request: Request, call_next):
 @app.middleware("http")
 async def active_visitor_tracking_middleware(request: Request, call_next):
     path = request.url.path
-    if not path.startswith(("/static/", "/uploads/", "/api/home-status", "/api/worker-count", "/api/front-status")):
+    if not path.startswith(("/static/", "/uploads/", "/api/home-status", "/api/worker-count", "/api/front-status", "/api/messages/unread")):
         register_active_visitor(request)
     return await call_next(request)
 
@@ -2804,9 +2833,9 @@ def current_solve_streak(dates, today):
 def home_learning(db: Session, user: Optional[User]):
     if not user:
         return None, 0
-    # Match the profile's non-contest streak and 06:00 KST day boundary.
+    # Match the profile's rated problem set and 06:00 KST day boundary.
     accepted = db.query(Submission).filter(
-        Submission.user_id == user.id, Submission.contest_id.is_(None), Submission.result == "AC"
+        Submission.user_id == user.id, Submission.problem.has(Problem.is_contest_only.is_(False)), Submission.result == "AC"
     )
     dates = {streak_day_key(t) for t, in accepted.with_entities(Submission.created_at) if t}
     today = (datetime.now(APP_TIMEZONE) - timedelta(hours=6)).date()
@@ -2979,7 +3008,7 @@ def index(request: Request, q: str = "", difficulty: str = "", tag: str = "", db
     states = {}
     if user:
         attempts = db.query(Submission.problem_id, Submission.result).filter(
-            Submission.user_id == user.id, Submission.contest_id.is_(None)
+            Submission.user_id == user.id
         ).distinct()
         for pid, verdict in attempts:
             if verdict == "AC":
@@ -3913,6 +3942,8 @@ def contests(request: Request, db: Session = Depends(get_db)):
     user = get_current_user(request, db)
     group_contest_ids = {row[0] for row in db.query(GroupContest.contest_id).filter(GroupContest.contest_id.isnot(None)).all()}
     query = db.query(Contest)
+    if not (user and user.is_admin):
+        query = query.filter(Contest.is_public.is_(True))
     if group_contest_ids:
         query = query.filter(~Contest.id.in_(group_contest_ids))
     contests = query.order_by(Contest.display_number.desc(), Contest.id.desc()).all()
@@ -3988,6 +4019,20 @@ def get_contest_banner(contest_id: int, request: Request, db: Session = Depends(
     if not path or not path.is_file():
         raise HTTPException(status_code=404, detail="Banner not found")
     return FileResponse(path, headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@app.get("/uploads/editorials/{contest_id}/{filename}")
+def editorial_image(contest_id: int, filename: str, request: Request, db: Session = Depends(get_db)):
+    user = get_current_user(request, db)
+    contest = db.get(Contest, contest_id)
+    if not contest or not re.fullmatch(r"[\w.-]+\.(?:jpg|jpeg|png|gif|webp)", filename, re.I):
+        raise HTTPException(status_code=404)
+    require_group_contest_access(user, contest, db)
+    path = Path("uploads/editorials") / str(contest_id) / filename
+    linked = db.query(ContestEditorial.id).filter_by(contest_id=contest_id, image_path="/" + path.as_posix()).first()
+    if not linked or not path.is_file() or not (contest_is_closed(contest) or can_manage_contest(user, contest, db)):
+        raise HTTPException(status_code=404)
+    return FileResponse(path, headers={"Cache-Control": "private, no-store"})
 
 
 @app.get("/contests/{contest_id}", response_class=HTMLResponse)
@@ -4657,7 +4702,6 @@ def admin_page(request: Request, db: Session = Depends(get_db)):
 
 @app.get("/api/site-appearance")
 def api_site_appearance(db: Session = Depends(get_db)):
-    from fastapi.responses import JSONResponse
     return JSONResponse(appearance_snapshot(db.get(SiteAppearance, 1)), headers={"Cache-Control": "no-store"})
 
 
@@ -6065,14 +6109,55 @@ def transfer_group_owner(group_id: int, request: Request, username: str = Form(.
     return RedirectResponse(url=f"/groups/{group.id}#overview", status_code=303)
 
 
-@app.get("/messages", response_class=HTMLResponse)
-def messages_page(request: Request, db: Session = Depends(get_db)):
+def unread_count(db: Session, user_id: int) -> int:
+    return db.query(Message).filter_by(user_id=user_id, is_read=False).count()
+
+
+@app.get("/api/messages/unread")
+def message_count(request: Request, db: Session = Depends(get_db)):
     user = require_login(request, db)
-    messages = db.query(Message).filter(Message.user_id == user.id).order_by(Message.id.desc()).all()
-    for message in messages:
-        message.is_read = True
+    return JSONResponse({"unread": unread_count(db, user.id)}, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/messages", response_class=HTMLResponse)
+def messages_page(request: Request, view: str = "", page: int = Query(1, ge=1, le=1000000),
+                  db: Session = Depends(get_db)):
+    user = require_login(request, db)
+    inbox = db.query(Message).filter_by(user_id=user.id)
+    pending = inbox.filter_by(message_type="group_invite", action_status="pending")
+    if view not in {"unread", "pending"}:
+        view = ""
+    query = {"unread": inbox.filter_by(is_read=False), "pending": pending}.get(view, inbox)
+    size = 25
+    pages = max(1, (query.count() + size - 1) // size)
+    page = min(page, pages)
+    last_id = inbox.with_entities(func.max(Message.id)).scalar() or 0
+    messages = query.filter(Message.id <= last_id).order_by(Message.id.desc()).offset((page - 1) * size).limit(size).all()
+    return templates.TemplateResponse("messages.html", {
+        "request": request, "user": user, "messages": messages, "view": view,
+        "page": page, "mail_pages": pages, "last_id": last_id, "pending": pending.count(),
+    })
+
+
+@app.post("/messages/read-all")
+def read_all_messages(request: Request, through: int = Form(...), db: Session = Depends(get_db)):
+    user = require_login(request, db)
+    # Leave any messages received since this page was rendered unread.
+    db.query(Message).filter_by(user_id=user.id, is_read=False).filter(Message.id <= through).update(
+        {Message.is_read: True}, synchronize_session=False)
     db.commit()
-    return templates.TemplateResponse("messages.html", {"request": request, "user": user, "messages": messages})
+    return RedirectResponse(url="/messages", status_code=303)
+
+
+@app.post("/messages/{message_id}/read")
+def read_message(message_id: int, request: Request, db: Session = Depends(get_db)):
+    user = require_login(request, db)
+    message = db.query(Message).filter_by(user_id=user.id, id=message_id).first()
+    if not message:
+        raise HTTPException(status_code=404, detail="Message not found")
+    message.is_read = True
+    db.commit()
+    return {"unread": unread_count(db, user.id)}
 
 
 @app.post("/messages/{message_id}/group-invite/{action}")
@@ -6083,6 +6168,7 @@ def respond_group_invite(message_id: int, action: str, request: Request, db: Ses
         raise HTTPException(status_code=404, detail="Message not found")
     if action not in {"accept", "reject"}:
         raise HTTPException(status_code=400, detail="Invalid action")
+    message.is_read = True
     if action == "accept":
         exists = db.query(GroupMember).filter(GroupMember.group_id == message.related_group_id, GroupMember.user_id == user.id).first()
         if exists is None:
@@ -6737,10 +6823,10 @@ def new_contest_page(request: Request, db: Session = Depends(get_db)):
 
 
 @app.post("/admin/contests/new")
-def create_contest(request: Request, banner_mode: str = Form("auto"), banner_image: UploadFile | None = File(None), title: str = Form(...), description: str = Form(...), start_time: str = Form(...), end_time: str = Form(...), problem_ids: list[int] = Form(default=[]), problem_order: str = Form(""), is_exam_mode: str | None = Form(None), hide_ranking: str | None = Form(None), score_enabled: str | None = Form(None), scoreboard_freeze_enabled: str | None = Form(None), scoreboard_freeze_minutes: int = Form(0), result_display_mode: str = Form("full"), db: Session = Depends(get_db)):
+def create_contest(request: Request, banner_mode: str = Form("auto"), banner_image: UploadFile | None = File(None), title: str = Form(...), description: str = Form(...), start_time: str = Form(...), end_time: str = Form(...), problem_ids: list[int] = Form(default=[]), problem_order: str = Form(""), is_exam_mode: str | None = Form(None), hide_ranking: str | None = Form(None), score_enabled: str | None = Form(None), scoreboard_freeze_enabled: str | None = Form(None), scoreboard_freeze_minutes: int = Form(0), result_display_mode: str = Form("full"), private: str | None = Form(None), db: Session = Depends(get_db)):
     user = require_admin(request, db)
     if is_exam_mode == "on":
-        return render_contest_form(request, user, db, start_time, end_time, "시험/평가 모드는 학교 분반 승인 그룹의 그룹 대회에서만 사용할 수 있습니다.")
+        return render_contest_form(request, user, db, start_time, end_time, "시험/평가 모드는 학교 분반 승인 그룹의 그룹 대회에서만 사용할 수 있습니다.", private=private)
     try:
         final_problem_ids = parse_problem_id_list(problem_order) if problem_order.strip() else parse_problem_id_list(problem_ids)
         contest = create_contest_with_problems(
@@ -6753,6 +6839,7 @@ def create_contest(request: Request, banner_mode: str = Form("auto"), banner_ima
             now=now(),
             score_enabled=(score_enabled == "on"),
         )
+        contest.is_public = private != "on"
         contest.display_number = next_site_contest_display_number(db)
         contest.is_exam_mode = is_exam_mode == "on"
         contest.hide_ranking = hide_ranking == "on"
@@ -6769,13 +6856,13 @@ def create_contest(request: Request, banner_mode: str = Form("auto"), banner_ima
         raise
     except ValueError as exc:
         db.rollback()
-        return render_contest_form(request, user, db, start_time, end_time, str(exc))
+        return render_contest_form(request, user, db, start_time, end_time, str(exc), private=private)
     except SQLAlchemyError as exc:
         db.rollback()
-        return render_contest_form(request, user, db, start_time, end_time, f"대회 생성 중 DB 오류가 발생했습니다: {exc.__class__.__name__}")
+        return render_contest_form(request, user, db, start_time, end_time, f"대회 생성 중 DB 오류가 발생했습니다: {exc.__class__.__name__}", private=private)
     except Exception as exc:
         db.rollback()
-        return render_contest_form(request, user, db, start_time, end_time, f"대회 생성 중 오류가 발생했습니다: {exc.__class__.__name__}: {exc}")
+        return render_contest_form(request, user, db, start_time, end_time, f"대회 생성 중 오류가 발생했습니다: {exc.__class__.__name__}: {exc}", private=private)
     return RedirectResponse(url=f"/contests/{contest.id}", status_code=303)
 
 
@@ -6819,6 +6906,41 @@ def update_contest_settings(contest_id: int, request: Request, is_exam_mode: str
     audit_log(db, request, user, "contest_settings", "contest", contest.id, f"대회 설정 변경: {contest.title}")
     db.commit()
     return RedirectResponse(url=f"/contests/{contest.id}", status_code=303)
+
+
+def site_contest_for_update(db: Session, contest_id: int) -> Contest:
+    contest = db.query(Contest).filter_by(id=contest_id).with_for_update().first()
+    if not contest or db.query(GroupContest.id).filter_by(contest_id=contest_id).first():
+        raise HTTPException(status_code=404, detail="일반 대회를 찾을 수 없습니다.")
+    return contest
+
+
+@app.post("/admin/contests/{contest_id}/visibility")
+def set_contest_visibility(contest_id: int, request: Request, visibility: str = Form(...),
+                           db: Session = Depends(get_db)):
+    user = require_admin(request, db)
+    contest = site_contest_for_update(db, contest_id)
+    if visibility not in {"public", "private"}:
+        raise HTTPException(status_code=400, detail="공개 범위를 선택해 주세요.")
+    contest.is_public = visibility == "public"
+    audit_log(db, request, user, "contest_visibility", "contest", contest.id, f"{contest.title} ({visibility})")
+    db.commit()
+    return RedirectResponse(url=f"/contests/{contest_id}", status_code=303)
+
+
+@app.post("/admin/contests/{contest_id}/delete")
+def delete_site_contest(contest_id: int, request: Request, confirm_text: str = Form(""),
+                        db: Session = Depends(get_db)):
+    user = require_admin(request, db)
+    require_confirm_text(confirm_text, "delete_contest")
+    contest = site_contest_for_update(db, contest_id)
+    old_banner = banner_path(contest.id, contest.banner_key)
+    audit_log(db, request, user, "delete_contest", "contest", contest.id, f"대회 삭제 · {contest.title}")
+    delete_contest_tree(db, contest)
+    db.commit()
+    if old_banner:
+        old_banner.unlink(missing_ok=True)
+    return RedirectResponse(url="/contests", status_code=303)
 
 
 @app.post("/admin/contests/{contest_id}/end")

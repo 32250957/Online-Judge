@@ -95,7 +95,7 @@
 
                 <div class="profile-v3-rating-subtitle">
                     <b>상위 100문제의 난이도 합</b>
-                    <span>해결한 일반 문제 중 난이도가 높은 순서로 최대 100문제를 반영합니다.</span>
+                    <span>대회에서 해결한 일반 문제도 포함해 난이도가 높은 순서로 최대 100문제를 반영합니다. 같은 문제는 한 번만 계산합니다.</span>
                 </div>
 
                 {% if rating_problem_tiles %}
@@ -228,7 +228,7 @@
                 {% if solved_problems %}
                 <div class="profile-v3-sort-line" data-profile-sort-controls><b>정렬</b><button type="button" data-sort="id" class="active" data-direction="asc">ID <span class="sort-arrow">↑</span></button><button type="button" data-sort="tier" data-direction="desc">레벨 <span class="sort-arrow"></span></button><button type="button" data-sort="title" data-direction="asc">제목 <span class="sort-arrow"></span></button><button type="button" data-sort="solved" data-direction="desc">푼 사람 수 <span class="sort-arrow"></span></button><button type="button" data-sort="avg" data-direction="desc">평균 시도 <span class="sort-arrow"></span></button><button type="button" data-sort="random">랜덤 <span class="sort-arrow"></span></button></div>
                 <div class="profile-v3-solved-table">
-                    <div class="profile-v3-solved-head"><span>#</span><span>제목</span><span>푼 사람 수</span><span title="일반 제출에서 첫 정답까지 시도한 평균 횟수">평균 시도</span></div>
+                    <div class="profile-v3-solved-head"><span>#</span><span>제목</span><span title="대회와 그룹 연습을 제외한 일반 제출 기준">푼 사람 수</span><span title="일반 제출에서 첫 정답까지 시도한 평균 횟수">평균 시도</span></div>
                     <div data-solved-row-container>
                     {% for p in solved_problems %}
                     {% set stats = solved_stats.get(p.id) %}

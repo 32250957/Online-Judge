@@ -418,7 +418,6 @@ dialog { padding:19px}
 
 @media(max-width:365px) {
 .tools { gap:1px}
-.bell { display:none}
 .hero .art,.classhero .art { width:45%; right:-6%}
 .hero .buttons { gap:7px}
 .hero .btn { padding-inline:10px}
@@ -916,3 +915,79 @@ body:has(.site-footer)>main { min-height:calc(100svh - 145px) }
     .profile-v3-item-row,.profile-v3-bg-row { flex-wrap:wrap; gap:10px; padding:14px }
     .profile-v3-item-row>div,.profile-v3-bg-row>div { display:grid; gap:6px; overflow-wrap:anywhere }
 }
+
+/* Shared horizontal selection follows the sidebar marker. */
+.segments .choice-tabs,.mailbox .choice-tabs { display:flex; gap:5px; padding:0 0 12px; overflow:auto }
+.choice-tabs :is([data-view],a) {
+    display:inline-flex; justify-content:center; align-items:center; gap:6px; position:relative;
+    padding:9px 15px; font-size:.93rem; font-weight:600; color:var(--muted); white-space:nowrap;
+    border:1px solid transparent; border-radius:10px; background:none
+}
+.choice-tabs :is([data-view],a)::after {
+    content:''; position:absolute; bottom:-1px; width:24px; height:3px; border-radius:3px;
+    background:var(--lime); transform:scaleX(0)
+}
+.choice-tabs :is([data-view],a):hover { color:var(--ink); background:var(--ctrl); border-color:var(--rule) }
+.choice-tabs :is([aria-pressed=true],[aria-current=page]) { color:var(--ink); background:var(--on); border-color:var(--rule) }
+.choice-tabs :is([aria-pressed=true],[aria-current=page])::after { transform:scaleX(1) }
+.choice-tabs :focus-visible { outline-offset:-3px }
+.choice-tabs b { font-size:.85em; color:var(--violet) }
+.bell:has(.mail-count:not([hidden])) { color:var(--lime) }
+.mail-count {
+    position:absolute; top:-3px; right:-5px; border:2px solid var(--bg); min-width:21px;
+    font-size:11px; line-height:17px; font-weight:800; padding:0 4px; border-radius:24px;
+    background:#ccfa86; color:#192114; font-variant-numeric:tabular-nums
+}
+.mailbox { max-width:940px; margin:auto }
+.mailbox form { margin:0 }
+.mailbox .page-title { gap:8px }
+.mailbox .card { padding:18px 0 0; overflow:hidden }
+.mailbox .choice-tabs { padding-inline:22px }
+.mailbox .mail-item { padding:0; margin:0 }
+.mail-item summary { display:grid; align-items:center; grid-template-columns:40px 1fr auto 14px; gap:14px; padding:19px 26px; list-style:none }
+.mail-item summary::-webkit-details-marker { display:none }
+.mail-item.unread { background:color-mix(in srgb,var(--violet) 5%,transparent) }
+.mail-item summary:hover,.mail-item[open] summary { background:var(--on) }
+.mail-heading { display:grid; gap:4px; min-width:0 }
+.mail-heading strong { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:550 }
+.mail-item[open] strong { white-space:normal; overflow-wrap:anywhere }
+.mail-heading small,.mail-item time { font-size:.81rem; color:var(--muted); font-variant-numeric:tabular-nums }
+.mail-icon { display:grid; place-items:center; background:var(--ctrl); height:40px; border:1px solid var(--rule); border-radius:13px; color:var(--muted) }
+.unread .mail-icon { color:var(--violet); background:var(--on) }
+.unread .mail-heading strong { color:var(--ink); font-weight:700 }
+.mail-state { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
+.mail-item:not(.unread) .mail-state { display:none }
+.unread .mail-heading small::before { content:''; display:inline-block; width:7px; height:7px; background:var(--lime); border-radius:50%; margin:0 7px 1px 0 }
+.mail-chevron { width:8px; height:8px; border:solid var(--muted); border-width:0 1.5px 1.5px 0; transform:rotate(45deg) }
+[open] .mail-chevron { transform:rotate(225deg) }
+.mail-body { padding:20px 28px 24px 80px; overflow-wrap:anywhere; line-height:1.75 }
+.mail-body p { color:var(--secondary); margin:0 }
+.mail-links,.mail-pages { display:flex; flex-wrap:wrap; align-items:center; gap:14px }
+.mail-links:has(>*) { margin-top:18px }
+.mail-pages,.mail-refresh { text-align:center; padding:18px; justify-content:center; border-top:1px solid var(--rule) }
+.mail-empty { display:grid; justify-items:center; gap:18px; padding:68px 12px; color:var(--muted); border-top:1px solid var(--rule) }
+.mail-empty .icon { width:32px; height:32px; color:var(--violet) }
+@media(prefers-reduced-motion:no-preference) {
+    body:not(.event-still) .mail-chevron { transition:transform .2s ease }
+    body:not(.event-still) .choice-tabs > *::after { transition:transform .2s ease }
+}
+@media(max-width:600px) {
+    .mailbox .choice-tabs { padding-inline:12px }
+    .segments .choice-tabs { width:100% }
+    .segments .choice-tabs [data-view] { flex:1 0 auto }
+    .choice-tabs :is([data-view],a) { padding:9px 8px; font-size:.85rem }
+    .mail-item summary { grid-template-columns:36px minmax(0,1fr) 10px; gap:4px 10px; padding:16px }
+    .mail-icon,.mail-chevron { grid-row:1/3 }
+    .mail-chevron { grid-column:3 }
+    .mail-item time { grid-column:2; font-size:.77rem }
+    .mail-body { padding:16px }
+    .mailbox .page-title h1 { font-size:1.4rem }
+    .mailbox .page-title button { padding-inline:10px }
+}
+@media(max-width:400px) {
+    .choice-tabs :is([data-view],a) { padding-inline:5px }
+    .segments .choice-tabs { gap:1px }
+}
+.contest-access form { display:flex; flex-wrap:wrap; align-items:center; gap:14px; padding-top:16px; margin:0 }
+.contest-access form+form { margin-top:16px; border-top:1px solid var(--rule) }
+.contest-access form p { flex:1 1 340px; color:var(--secondary); margin:0 }
