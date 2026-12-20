@@ -58,8 +58,11 @@ SESSION_REMEMBER_SECONDS = int(os.getenv("SESSION_REMEMBER_SECONDS", str(60 * 60
 CSRF_SESSION_KEY = "csrf_token"
 CSRF_FORM_FIELD = "csrf_token"
 UNSAFE_HTTP_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
-ACCOUNT_ALLOWED_PATTERN = re.compile(r"^[A-Za-z0-9`~!@#$%^&*|\\\'\";:₩\\?]+$")
-ACCOUNT_ALLOWED_HINT = "영어 대소문자, 숫자, 특수문자 ` ~ ! @ # $ % ^ & * | ' \" ; : ₩ \\ ? 만 사용할 수 있습니다."
+ACCOUNT_SYMBOLS = "`~!@#$%^&*|'\";:₩\\?"
+# Hex escapes keep punctuation literal in both Python and HTML pattern (Unicode sets).
+ACCOUNT_CHARACTERS = "[A-Za-z0-9" + "".join(f"\\u{ord(c):04x}" for c in ACCOUNT_SYMBOLS) + "]"
+ACCOUNT_ALLOWED_PATTERN = re.compile(ACCOUNT_CHARACTERS + "+")
+ACCOUNT_ALLOWED_HINT = f"영어 대소문자, 숫자, 특수문자 {' '.join(ACCOUNT_SYMBOLS)} 만 사용할 수 있습니다."
 DELETED_USERNAME_PREFIX = "Deleted_User_"
 BACKUP_DIR = Path(os.getenv("OJ_BACKUP_DIR", "backups"))
 BACKUP_MODEL_LIST = [
@@ -966,7 +969,18 @@ def result_label(result: str | None) -> str:
         return "채점 대기"
     return RESULT_LABELS.get(result, result)
 
+
+def verdict_code(submission: Submission) -> str:
+    # A queued rejudge must not display the previous verdict.
+    return {"PENDING": "WAITING", "JUDGING": "JUDGING", "FAILED": "SE"}.get(
+        submission.judge_status, submission.result
+    )
+
+
+templates.env.globals["verdict_code"] = verdict_code
 templates.env.globals["result_label"] = result_label
+templates.env.globals["account_hint"] = ACCOUNT_ALLOWED_HINT
+templates.env.globals["username_pattern"] = ACCOUNT_CHARACTERS + "{4,20}"
 
 
 @app.middleware("http")
@@ -1396,6 +1410,18 @@ def contest_participant_users(db: Session, contest_id: int) -> list[User]:
     rows = db.query(User).join(Submission, Submission.user_id == User.id).filter(Submission.contest_id == contest_id).order_by(User.id.asc()).distinct().all()
     return rows
 
+
+def clean_problem_title(value: str | None) -> str:
+    return re.sub(r"^[\s\u200b\ufeff]+|[\s\u200b\ufeff]+$", "", value or "")
+
+
+def problem_title(problem: Problem) -> str:
+    return clean_problem_title(problem.title) or f"{problem.id}번 문제"
+
+
+templates.env.globals["problem_title"] = problem_title
+
+
 def save_problem_files(problem_id, title, description, input_description, output_description, time_limit, memory_limit, test_inputs, test_outputs, allowed_languages: str = "python,c,cpp,java"):
     p_dir = problem_dir(problem_id)
     tests_dir = p_dir / "tests"
@@ -1464,12 +1490,23 @@ def contest_phase_info(contest: Contest) -> dict:
 
 def format_seconds_korean(seconds: int) -> str:
     seconds = max(int(seconds or 0), 0)
+    days, seconds = divmod(seconds, 86400)
     h = seconds // 3600
     m = (seconds % 3600) // 60
     s = seconds % 60
+    if days:
+        return f"{days}일 {h}시간 {m}분"
     return f"{h}시간 {m}분 {s}초"
 
 
+def contest_period(contest: Contest) -> str:
+    # Contest dates are stored as local wall times, not UTC submission times.
+    start, end = contest.start_time, contest.end_time
+    end_format = "%H:%M" if start.date() == end.date() else "%Y.%m.%d %H:%M"
+    return f"{start:%Y.%m.%d %H:%M} – {end.strftime(end_format)} KST"
+
+
+templates.env.globals["contest_period"] = contest_period
 templates.env.globals["contest_phase_info"] = contest_phase_info
 templates.env.globals["format_seconds_korean"] = format_seconds_korean
 
@@ -2648,17 +2685,18 @@ def home_recent_submission_logs(db: Session, user: Optional[User] = None, limit:
     logs = []
     for submission in submissions:
         username = display_username(submission.user) if submission.user else "guest"
-        problem_title = submission.problem.title if submission.problem else f"문제 {submission.problem_id}"
+        title = problem_title(submission.problem) if submission.problem else f"문제 {submission.problem_id}"
+        code = verdict_code(submission)
         logs.append({
             "id": submission.id,
             "username": username,
             "user_profile_url": f"/users/{submission.user.username}" if submission.user and not getattr(submission.user, "is_deleted", False) else "",
             "problem_id": submission.problem_id,
-            "problem_title": problem_title,
+            "problem_title": title,
             "language": language_label(submission.language),
-            "time": format_kst(submission.created_at)[11:19],
-            "result": result_label(submission.result),
-            "result_code": submission.result,
+            "time": format_kst(submission.created_at)[5:19],
+            "result": result_label(code),
+            "result_code": code,
         })
     return logs
 
@@ -2794,7 +2832,7 @@ def site_home(request: Request, db: Session = Depends(get_db)):
     recommended_problems = recommended_home_problems(db, user, limit=4)
     recent_contests = active_home_contests(db, user, limit=2)
     notices = db.query(BoardPost).filter(BoardPost.board_scope == "site", BoardPost.board_type == "notice").order_by(BoardPost.is_pinned.desc(), BoardPost.id.desc()).limit(5).all()
-    board_posts = db.query(BoardPost).filter(BoardPost.board_scope == "site").order_by(BoardPost.id.desc()).limit(5).all()
+    board_posts = db.query(BoardPost).filter(BoardPost.board_scope == "site", BoardPost.board_type != "notice").order_by(BoardPost.id.desc()).limit(5).all()
     queue_status = front_queue_status(db)
     profile_summary = user_rating_summary(db, user) if user else None
     profile_progress = rating_progress_summary(profile_summary["rating"]) if profile_summary else None
@@ -2878,6 +2916,25 @@ def api_home_status(request: Request, db: Session = Depends(get_db)):
     }
 
 
+def catalog_stats(db: Session) -> dict[int, dict]:
+    """Aggregate completed regular submissions, excluding contest and class activity."""
+    accepted = Submission.result == "AC"
+    rows = db.query(
+        Submission.problem_id,
+        func.count(func.distinct(case((accepted, Submission.user_id)))),
+        func.count(Submission.id),
+        func.sum(case((accepted, 1), else_=0)),
+    ).join(Problem, Submission.problem_id == Problem.id).filter(
+        Problem.is_public.is_(True), Problem.is_contest_only.is_(False),
+        Submission.contest_id.is_(None), Submission.practice_id.is_(None),
+        Submission.judge_status == "DONE", Submission.result.in_(("AC", "WA", "TLE", "MLE", "RE", "CE")),
+    ).group_by(Submission.problem_id)
+    return {
+        pid: {"solvers": solvers, "total": total, "rate": f"{ac / total:.1%}"}
+        for pid, solvers, total, ac in rows
+    }
+
+
 @app.get("/problems", response_class=HTMLResponse)
 def index(request: Request, q: str = "", difficulty: str = "", tag: str = "", db: Session = Depends(get_db)):
     user = get_current_user(request, db)
@@ -2918,6 +2975,7 @@ def index(request: Request, q: str = "", difficulty: str = "", tag: str = "", db
         "problem_tags_display": problem_tags_display,
         "queue_status": queue_status,
         "states": states,
+        "stats": catalog_stats(db),
     })
 
 
@@ -3053,7 +3111,8 @@ def register_page(request: Request, db: Session = Depends(get_db)):
 
 
 @app.post("/register")
-def register(request: Request, username: str = Form(...), password: str = Form(...), db: Session = Depends(get_db)):
+def register(request: Request, username: str = Form(...), password: str = Form(...),
+             password_confirm: str = Form(""), db: Session = Depends(get_db)):
     username = username.strip()
     username_error = validate_username_value(username)
     if username_error:
@@ -3061,6 +3120,8 @@ def register(request: Request, username: str = Form(...), password: str = Form(.
     password_error = validate_password_value(password)
     if password_error:
         return templates.TemplateResponse("register.html", {"request": request, "user": None, "error": password_error})
+    if password != password_confirm:
+        return templates.TemplateResponse("register.html", {"request": request, "user": None, "error": "비밀번호가 일치하지 않습니다."})
     if db.query(User).filter(User.username == username).first():
         return templates.TemplateResponse("register.html", {"request": request, "user": None, "error": "이미 존재하는 아이디입니다."})
     db.add(User(username=username, password_hash=hash_password(password), is_admin=False))
@@ -3522,9 +3583,12 @@ def count_stuck_running_judge_jobs(db: Session, minutes: int = 10) -> int:
 
 
 def submission_status_payload(submission: Submission, detail_visible: bool = False) -> dict:
+    code = verdict_code(submission)
     return {
         "id": submission.id,
         "judge_status": submission.judge_status,
+        "verdict": code,
+        "verdict_label": result_label(code),
         "result": submission.result,
         "runtime_ms": submission.runtime_ms,
         "memory_kb": submission.memory_kb,
@@ -5151,6 +5215,9 @@ def create_problem(request: Request, problem_id: int = Form(...), title: str = F
     try:
         if time_limit < 1 or time_limit > 60 or memory_limit < 16 or memory_limit > 4096:
             raise ValueError("시간 제한은 1~60초, 메모리 제한은 16~4096MB 범위여야 합니다.")
+        title = clean_problem_title(title)
+        if not title:
+            raise ValueError("문제 제목을 입력해 주세요.")
         save_problem_files(problem_id, title, description, input_description, output_description, time_limit, memory_limit, test_inputs, test_outputs, ",".join(parse_allowed_languages(allowed_languages)))
     except ValueError as e:
         return templates.TemplateResponse("problem_form.html", problem_form_context(db, request=request, user=user, error=str(e), problem=None, test_inputs=test_inputs, test_outputs=test_outputs, testcases=[], sample_inputs=sample_inputs, sample_outputs=sample_outputs, action="/admin/problems/new", notes_text=notes_text, hints_text=hints_text, selected_tag_keys=set(algorithm_tags or [])))
@@ -5217,6 +5284,9 @@ def edit_problem(problem_id: int, request: Request, title: str = Form(...), desc
     try:
         if time_limit < 1 or time_limit > 60 or memory_limit < 16 or memory_limit > 4096:
             raise ValueError("시간 제한은 1~60초, 메모리 제한은 16~4096MB 범위여야 합니다.")
+        title = clean_problem_title(title)
+        if not title:
+            raise ValueError("문제 제목을 입력해 주세요.")
         save_problem_files(problem_id, title, description, input_description, output_description, time_limit, memory_limit, test_inputs, test_outputs, ",".join(parse_allowed_languages(allowed_languages)))
     except ValueError as e:
         return templates.TemplateResponse("problem_form.html", problem_form_context(db, request=request, user=user, error=str(e), problem=problem, test_inputs=test_inputs, test_outputs=test_outputs, testcases=read_problem_testcases(problem.id), sample_inputs=sample_inputs, sample_outputs=sample_outputs, action=f"/admin/problems/{problem.id}/edit", notes_text=read_problem_notes(problem), hints_text=read_problem_hints(problem), selected_tag_keys=set(algorithm_tags or [])))
@@ -6581,6 +6651,9 @@ def add_new_contest_problem(contest_id: int, request: Request, problem_id: str =
         max_id = db.query(Problem.id).order_by(Problem.id.desc()).first()
         new_problem_id = (max_id[0] if max_id else 0) + 1
 
+    title = clean_problem_title(title)
+    if not title:
+        raise HTTPException(status_code=400, detail="문제 제목을 입력해 주세요.")
     save_problem_files(new_problem_id, title, description, input_description, output_description, time_limit, memory_limit, test_inputs, test_outputs)
     problem = Problem(
         id=new_problem_id,

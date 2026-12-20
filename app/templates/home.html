@@ -45,7 +45,7 @@
                     {% set problem = item.problem if item.problem is defined else item %}
                     <tr>
                         <td class="mono dim">{{ problem.id }}</td>
-                        <td><a class="strong" href="/problems/{{ problem.id }}" title="{{ problem_statement_excerpt(problem) }}">{{ problem.title }}</a></td>
+                        <td><a class="strong" href="/problems/{{ problem.id }}" title="{{ problem_statement_excerpt(problem) }}">{{ problem_title(problem) }}</a></td>
                         <td class="dim" title="{{ item.match|default('') }}">{{ item.tag|default('') }}</td>
                         <td>{{ tier_badge(problem.tier) }}</td>
                     </tr>
@@ -61,7 +61,7 @@
             <a href="/contests/{{ contest.id }}" class="season">
                 <span class="pill violet">{{ contest_phase_info(contest).status }}</span>
                 <b>{{ contest.title }}</b>
-                <small>{{ contest.start_time.strftime('%m월 %d일 %H:%M') }} – {{ contest.end_time.strftime('%H:%M' if contest.start_time.date() == contest.end_time.date() else '%m월 %d일 %H:%M') }} KST</small>
+                <small>{{ contest_period(contest) }}</small>
             </a>
             {% else %}<p class="dim">진행 중이거나 예정된 대회가 없습니다.</p>{% endfor %}
         </section>
@@ -76,7 +76,7 @@
         <div class="row heading"><h2>최근 제출</h2><a class="more" href="/submissions">전체 채점 현황 →</a></div>
         <div class="scroll">
             <table class="records">
-                <thead><tr><th>제출</th><th>사용자</th><th>문제</th><th>언어</th><th>결과</th><th>제출 시각</th></tr></thead>
+                <thead><tr><th>제출</th><th>사용자</th><th>문제</th><th>언어</th><th>결과</th><th>제출 시각 (KST)</th></tr></thead>
                 <tbody data-live-submission-log>
                 {% for log in recent_submission_logs %}
                 <tr>
@@ -92,7 +92,7 @@
             </table>
         </div>
     </section>
-    <section class="card">
+    <section class="card recent-posts">
         <div class="row heading"><h2>최근 게시글</h2><a class="more" href="/boards/all">게시판 →</a></div>
         {% for post in board_posts %}<a class="row post" href="/boards/posts/{{ post.id }}">{{ post.title }}<small>{{ display_username(post.author) }}</small></a>
         {% else %}<p class="dim">등록된 게시글이 없습니다.</p>{% endfor %}

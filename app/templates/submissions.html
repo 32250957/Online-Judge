@@ -1,10 +1,12 @@
 {% extends "base.html" %}
 {% block content %}
 <h1 class="headline">채점 현황</h1>
+{% if user %}
 <div class="tabs">
     <a href="/submissions" class="{{ 'sel' if not only_mine }}">전체 제출</a>
-    {% if user %}<a href="/my-submissions" class="{{ 'sel' if only_mine }}">내 제출</a>{% endif %}
+    <a href="/my-submissions" class="{{ 'sel' if only_mine }}">내 제출</a>
 </div>
+{% endif %}
 <form method="get" class="box filter-form horizontal-filter">
     <div>
         <label>문제 번호</label>
@@ -51,7 +53,7 @@
 <div class="card scroll"><table class="submission-table">
     <thead>
         <tr>
-            <th>제출 번호</th><th>사용자</th><th>문제</th><th>언어</th><th>상태</th><th>결과</th><th>실행시간</th><th>메모리</th><th>시간</th>{% if user and user.is_admin %}<th>관리</th>{% endif %}
+            <th>제출 번호</th><th>사용자</th><th>문제</th><th>언어</th><th>결과</th><th>실행시간</th><th>메모리</th><th>시간</th>{% if user and user.is_admin %}<th>관리</th>{% endif %}
         </tr>
     </thead>
     <tbody>
@@ -68,14 +70,14 @@
                 {% endif %}
             </td>
             <td>{{ language_label(s.language) }}</td>
-            <td class="judge-status">{{ s.judge_status }}</td>
-            <td class="result-cell result {{ s.result }}" data-result-code="{{ s.result }}">{{ result_label(s.result) }}</td>
+            {% set code = verdict_code(s) %}
+            <td><span class="result-cell pill {{ code }}" aria-live="polite">{{ result_label(code) }}</span></td>
             <td><span class="runtime-ms">{{ s.runtime_ms }}</span> ms</td>
-            <td><span class="memory-kb">{{ s.memory_kb }}</span> KB</td>
+            <td><span class="memory-kb">{{ "{:,}".format(s.memory_kb or 0) }}</span> KB</td>
             <td>{{ s.created_at|kst_time }}</td>
             {% if user and user.is_admin %}<td><form action="/admin/submissions/{{ s.id }}/delete" method="post" class="inline-actions" onsubmit="return confirmDanger(this, '제출을 삭제하겠습니다', '이 제출 기록을 삭제합니다.');"><button type="submit" class="danger">삭제</button></form></td>{% endif %}
         </tr>
-        {% else %}<tr><td colspan="{{ 10 if user and user.is_admin else 9 }}" class="empty">조건에 맞는 제출이 없습니다.</td></tr>{% endfor %}
+        {% else %}<tr><td colspan="{{ 9 if user and user.is_admin else 8 }}" class="empty">조건에 맞는 제출이 없습니다.</td></tr>{% endfor %}
     </tbody>
 </table></div>
 
@@ -88,8 +90,6 @@
 {% endif %}
 
 <script>
-const RESULT_LABELS = {AC: "맞았습니다!!", RE: "런타임 에러", CE: "컴파일 에러", TLE: "시간 초과", MLE: "메모리 초과", WA: "틀렸습니다", WAITING: "채점 대기", JUDGING: "채점 중", SE: "시스템 에러"};
-function resultLabel(code) { return RESULT_LABELS[code] || code || "채점 대기"; }
 async function refreshLiveSubmissionRows() {
     const rows = Array.from(document.querySelectorAll('tr[data-live="1"]'));
     if (rows.length === 0) return;
@@ -102,12 +102,11 @@ async function refreshLiveSubmissionRows() {
         for (const row of rows) {
             const item = byId.get(String(row.dataset.submissionId));
             if (!item) continue;
-            row.querySelector('.judge-status').textContent = item.judge_status;
             const resultCell = row.querySelector('.result-cell');
-            resultCell.textContent = resultLabel(item.result || 'WAITING');
-            resultCell.className = `result-cell result ${item.result || ''}`;
+            resultCell.textContent = item.verdict_label;
+            resultCell.className = 'result-cell pill ' + item.verdict;
             row.querySelector('.runtime-ms').textContent = item.runtime_ms ?? 0;
-            row.querySelector('.memory-kb').textContent = item.memory_kb ?? 0;
+            row.querySelector('.memory-kb').textContent = (item.memory_kb ?? 0).toLocaleString('ko-KR');
             if (item.done) row.dataset.live = "0";
         }
     } catch (e) {}

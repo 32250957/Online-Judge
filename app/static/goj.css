@@ -38,7 +38,10 @@ em { font-style:normal}
 
 aside { background:var(--side); width:var(--width); border-right:1px solid var(--rule); display:flex; flex-direction:column; position:fixed; top:0; bottom:0; left:0; padding:0 14px 21px; overflow-y:auto; z-index:5}
 .brand { min-height:82px; justify-content:space-between; padding:2px 2px 0 11px; gap:0}
-.brand a { display:block}
+.goj-mark { --mark:#acf14a; width:36px; height:auto; display:block; color:var(--ink) }
+html.light body:not(.event-theme) .goj-mark,body.event-light .goj-mark { --mark:#588a13 }
+.brand a { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:3px 8px }
+.brand a span { grid-column:1/-1; white-space:nowrap }
 .brand strong { font:800 27px/1.1 Arial,sans-serif; color:var(--ink); letter-spacing:-1px; display:block}
 .brand span { font-size:12px; letter-spacing:0; color:var(--muted)}
 .brand button { color:var(--muted)}
@@ -56,7 +59,8 @@ aside nav a.now:before { content:''; position:absolute; background:var(--lime); 
 .bottom { margin:auto 11px 0; border-top:1px solid var(--rule); padding:17px 0 0 3px}
 .sys { font-size:.89rem; color:var(--secondary)}
 .dot { width:8px; height:8px; background:#c2fb77; border-radius:50%; display:inline-block; margin-right:2px; box-shadow:0 0 8px #bbff6870}
-.light .dot { background:#6b9914}
+.light .dot { background:#487911; box-shadow:none }
+.bottom:not(:has(.sys)) { display:none }
 .bottom small { display:block; font-size:12px; margin:4px 0 0 20px}
 
 header { background:var(--bg); height:74px; border-bottom:1px solid var(--rule); position:sticky; top:0; z-index:3; padding:0 clamp(20px,2.45vw,45px); gap:17px}
@@ -138,7 +142,7 @@ td .mono { font-size:.875rem}
 .records td:last-child,.records th:last-child { text-align:right}
 .recommend th:nth-child(1) { width:13%}
 .recommend th:nth-child(3) { width:24%}
-.recommend :is(td,th):last-child { width:100px; text-align:center}
+.recommend :is(td,th):last-child { width:100px; text-align:center; padding-inline:4px}
 
 .tier-text,.pill { display:inline-flex; align-items:center; justify-content:center; font-size:.875rem; line-height:1.3; border-radius:20px; padding:4px 12px; font-weight:600; letter-spacing:-.01em; color:var(--t,var(--muted)); background:color-mix(in srgb,var(--t,var(--muted)) 14%,transparent); white-space:nowrap}
 .tier-text { min-width:91px}
@@ -156,7 +160,18 @@ td .mono { font-size:.875rem}
 .empty { color:var(--muted); text-align:center!important; padding:30px!important}
 
 .headline { margin-bottom:22px}
-.filters { gap:12px; flex-wrap:wrap; margin-bottom:17px}
+.filters { gap:12px; flex-wrap:wrap; margin-bottom:17px }
+.filters .more { padding-inline:8px }
+.filters button.btn { margin:0; height:44px }
+.filters kbd { font:inherit; color:var(--muted) }
+.filters .input input { border:0; background:transparent; scroll-margin-top:100px }
+.segments { justify-content:space-between; min-height:44px }
+.segments>.dim { font-size:.9rem }
+.catalog .metric { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap }
+.stats-note { color:var(--muted); font-size:.83rem; margin:16px 0 0 }
+.recent-posts { align-self:start }
+.recent-posts .post { overflow-wrap:anywhere }
+.recent-posts .post small { flex-shrink:0 }
 .input,select { height:44px; padding:0 14px; border-radius:9px; border:1px solid var(--rule); background:var(--bg); font-size:.94rem; min-width:0}
 .input { color:var(--muted); flex:1}
 .input input { width:100%; background:none; outline:0; border:0; color:var(--ink); min-width:0}
@@ -211,7 +226,8 @@ dialog pre { max-height:40vh}
 html.slim body { --width:78px}
 .slim aside { padding-inline:10px}
 .slim .brand { flex-direction:column; justify-content:center; padding:16px 0 6px; gap:8px}
-.slim .brand strong { font-size:20px}
+.slim .brand strong { display:none }
+.slim .brand a { display:block }
 .slim aside span,.slim aside small { display:none}
 .slim aside a,.slim .sys { justify-content:center; padding:0}
 .slim .sys { width:100%; height:28px}
@@ -481,10 +497,17 @@ main>table { display:block; overflow:auto; background:var(--card); border:1px so
 .box :is(th,td),main>table :is(th,td) { min-width:65px; padding-block:8px }
 :is(.box,main)>table th { white-space:nowrap }
 td a.strong { color:var(--ink) }
-.catalog :is(td,th):last-child { width:40px; text-align:center }
+.catalog .save-cell { width:40px; text-align:center }
 .catalog .bookmark { margin:auto }
 .catalog td:nth-child(2),.recommend td:nth-child(2),.records td:nth-child(3) { white-space:normal; overflow-wrap:anywhere }
-.catalog td:nth-child(2) { width:40% }
+.catalog td:nth-child(2) { width:32% }
+.mobile-stats.switch { display:none }
+@media (max-width:755px) {
+    .mobile-stats.switch { display:flex }
+    #problem-list:not(:has([data-stats]:checked)) :is(.metric,.stats-note) { display:none }
+    .catalog:has(.metric) .metric { padding-inline:8px }
+    .segments .options { margin-left:auto; gap:14px }
+}
 .submission-table th,.submission-table td { font-size:.85rem; padding-inline:7px }
 .submission-table td:first-child { font-family:monospace }
 .horizontal-filter { display:flex; gap:12px; flex-wrap:wrap; align-items:end }
@@ -518,7 +541,12 @@ td a.strong { color:var(--ink) }
 .example-row>div { min-width:0 }
 .example-row h4 { display:flex; align-items:center; justify-content:space-between }
 pre { color:var(--secondary); white-space:pre; overflow:auto; background:var(--bg); border:1px solid var(--rule); border-radius:10px; padding:15px; max-width:100% }
-.rich-text { color:inherit; line-height:1.8 }
+.rich-text { color:inherit; line-height:1.8; word-break:keep-all; overflow-wrap:anywhere }
+.rich-text :is(pre,code) { word-break:normal }
+mjx-container[jax="SVG"] { color:inherit; max-width:100% }
+mjx-container[jax="SVG"] > svg { color:inherit; fill:currentColor; stroke:currentColor }
+mjx-container[jax="SVG"][display="true"] { text-align:center; overflow-x:auto; padding-block:.25em }
+.math-content mjx-container[jax="SVG"]:not([display="true"]) { overflow:visible }
 .rich-text img { max-width:100% }
 @media(max-width:920px) {
     .problem-layout { grid-template-columns:minmax(0,1fr) }
@@ -585,10 +613,11 @@ pre { color:var(--secondary); white-space:pre; overflow:auto; background:var(--b
     .submission-table td:nth-child(3) { grid-area:2/1 }
     .submission-table td:nth-child(3):before { content:"문제 "; color:var(--muted) }
     .submission-table td:nth-child(4) { grid-area:2/2 }
-    .submission-table td:nth-child(5) { grid-area:2/3; color:var(--muted); font-size:.75rem }
-    .submission-table td:nth-child(6) { grid-area:1/3 }
-    .submission-table td:nth-child(9) { grid-column:1/3; color:var(--muted); font-size:.8rem }
-    .submission-table td:nth-child(5),.submission-table td:nth-child(6) { text-align:right }
+    .submission-table td:nth-child(5) { grid-area:1/3; text-align:right }
+    .submission-table td:nth-child(6) { grid-area:2/3; text-align:right }
+    .submission-table td:nth-child(7) { grid-area:3/3; text-align:right }
+    .submission-table td:nth-child(8) { grid-area:3/1/4/3; color:var(--muted); font-size:.8rem }
+    .submission-table td:nth-child(9) { grid-column:3; text-align:right }
 }
 .username-link { font-weight:600; background:none; -webkit-text-fill-color:currentColor; text-shadow:none }
 .editorial-card,.editorial-content,.comment-card,.post-edit-details[open],.compact-form,.compact-fieldset,
@@ -632,3 +661,68 @@ body.event-theme .hero :is(.kicker,.kicker svg,p) { color:var(--event-muted) }
 body.interactive-theme.event-theme main a.btn:not(.primary),body.interactive-theme.event-theme main a.button.secondary { color:var(--event-ink)!important; background:var(--event-soft); border-color:var(--event-line) }
 body.interactive-theme.event-theme a.btn.primary,body.interactive-theme.event-theme main a.button:not(.secondary,.danger) { background:var(--event-accent)!important; color:var(--event-button-text)!important; border-color:var(--event-accent) }
 body.event-theme .mode { display:none }
+
+/* Account forms and shared page details */
+.auth { max-width:430px; margin:clamp(16px,5vh,64px) auto; text-align:center; font-size:.93rem; color:var(--muted) }
+.auth-brand { display:flex; justify-content:center; align-items:center; gap:10px; color:var(--ink); font:800 27px Arial,sans-serif; letter-spacing:-1px }
+.auth h1 { margin:12px 0 24px; font-size:1.6rem; color:var(--ink) }
+.auth form { text-align:left; padding:clamp(20px,3vw,32px); margin:0 0 20px }
+.auth form>label:first-child { margin-top:0 }
+.auth form input:not([type=checkbox]),.auth form .btn { width:100%; min-height:46px }
+.auth form .btn { margin-top:21px }
+.auth .remember { display:flex!important; align-items:center; gap:8px; cursor:pointer }
+.auth .remember input { appearance:none; width:18px; height:18px; border:1px solid var(--muted); border-radius:5px; display:grid; place-items:center; cursor:pointer }
+.auth .remember input:checked { background:var(--lime); border-color:var(--lime) }
+.auth .remember input:checked::after { content:""; width:5px; height:9px; border:solid var(--bg); border-width:0 2px 2px 0; transform:translateY(-1px) rotate(45deg) }
+@media(forced-colors:active) { .auth .remember input { appearance:auto } }
+.auth .hint { font-size:.82rem }
+.auth a,.site-footer a:hover { color:var(--violet) }
+.auth a { margin-left:6px; font-weight:650 }
+.password-field { position:relative }
+.password-field input:not([type=checkbox]) { padding-right:72px }
+.password-field .reveal { position:absolute; inset:2px 4px 2px auto; height:auto; width:60px; font-size:.84rem; background:none; border:none; color:var(--violet) }
+.auth input:focus-visible { outline:2px solid var(--violet); outline-offset:1px }
+.search-box { grid-template-columns:minmax(0, 1fr) }
+.search-box .inline-actions { min-width:0; display:flex; align-items:center; gap:8px; max-width:540px }
+.search-box .inline-actions :is(button,.button) { padding-inline:12px; height:44px }
+#group-search { flex:1; min-width:0; width:0 }
+.group-empty .icon { width:38px; height:38px; margin:12px 0; color:var(--violet) }
+.group-empty h2 { color:var(--ink); font-size:1.15rem }
+.group-empty p { margin:10px 0 16px }
+.board-table :is(td,th):nth-child(3) { width:48%; min-width:150px; overflow-wrap:anywhere }
+.board-table :is(td,th):not(:nth-child(3)) { white-space:nowrap }
+.board-table td:nth-child(4) { white-space:normal; max-width:200px }
+.site-footer { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:10px 20px; color:var(--muted); font-size:.83rem; border-top:1px solid var(--rule); padding:21px 12px 25px }
+body:has(.site-footer)>main { min-height:calc(100svh - 145px) }
+@media (max-width:480px) {
+    .site-footer span { text-align:center; width:100% }
+    .auth { margin-block:12px }
+    .latest .records td:last-child { font-size:.75rem }
+}
+
+/* Narrow list views keep titles, dates and ownership on separate lines. */
+@media (max-width:755px) {
+    :is(.board-table,.contest-list,.group-list),:is(.board-table,.contest-list,.group-list) tbody { display:block }
+    :is(.board-table,.contest-list,.group-list) thead { display:none }
+    :is(.board-row,.contest-row,.group-list tbody tr) {
+        display:grid; align-items:center; grid-template-columns:auto minmax(0,1fr) auto;
+        gap:6px 10px; padding:13px 0
+    }
+    :is(.board-row,.contest-row,.group-list tbody tr) td:nth-child(n) {
+        height:auto; min-width:0; width:auto; white-space:normal; padding:0;
+        font-size:.83rem; color:var(--muted)
+    }
+    :is(.board-row,.contest-row,.group-list tbody tr) td a { color:var(--ink); font-size:1rem; font-weight:650 }
+    .board-row td:nth-child(3),.contest-row td:nth-child(2),.group-list tbody td:nth-child(2) { grid-area:1/1/2/-1 }
+    .board-row td:nth-child(4) { text-align:right }
+    .board-row td:nth-child(4) a { color:var(--secondary); font-size:.83rem }
+    .board-row td:nth-child(5),.contest-row td:nth-child(5),.group-list tbody td:nth-child(3) { grid-column:1/-1 }
+    .contest-row td:nth-child(4) { grid-area:3/1/4/-1 }
+    .contest-row td:nth-child(6) { grid-area:2/3 }
+    .contest-row td:nth-child(6)::before { content:"문제 " }
+    .contest-row td:nth-child(6)::after { content:"개" }
+    .group-list td:nth-child(4)::before { content:"소유자 " }
+    .group-list td:nth-child(7)::before { content:"회원 " }
+    .group-list td:nth-child(7)::after { content:"명" }
+    .board-row td:first-child::before,.contest-row td:first-child::before,.group-list tbody td:first-child::before { content:"#" }
+}

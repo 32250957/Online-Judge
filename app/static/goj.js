@@ -29,6 +29,8 @@
         opener.setAttribute('aria-expanded', open);
         sidebar.inert = mobile.matches && !open;
         $('header').inert = $('main').inert = open;
+        const footer = $('.site-footer');
+        if (footer) footer.inert = open;
         if (open) $('aside [data-menu]').focus();
     }
     menu(false);
@@ -38,7 +40,25 @@
         if (b !== opener) opener.focus();
     });
     const search = $('#quick-search');
-    $('.quick').onclick = () => search.showModal();
+    $('.quick')?.addEventListener('click', () => search.showModal());
+    all('.reveal').forEach(button => {
+        const input = document.getElementById(button.getAttribute('aria-controls'));
+        button.hidden = false;
+        button.onclick = () => {
+            const reveal = input.type === 'password';
+            input.type = reveal ? 'text' : 'password';
+            button.textContent = reveal ? '숨기기' : '보기';
+            button.setAttribute('aria-pressed', String(reveal));
+        };
+    });
+    const confirm = $('#password_confirm');
+    if (confirm) {
+        const password = $('#password');
+        const validate = () => confirm.setCustomValidity(
+            confirm.value && password.value !== confirm.value ? '비밀번호가 일치하지 않습니다.' : ''
+        );
+        [password, confirm].forEach(input => input.addEventListener('input', validate));
+    }
     const account = $('.account');
     document.addEventListener('click', e => {
         if (account && !account.contains(e.target)) account.open = false;
@@ -53,10 +73,11 @@
             }
         }
         if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing ||
-            e.target.isContentEditable || e.target.closest('input,textarea,select,dialog,[role=textbox]') ||
+            e.target.isContentEditable || e.target.closest('input:not([type=checkbox]),textarea,select,dialog,[role=textbox]') ||
             document.querySelector('dialog[open]') || document.body.classList.contains('open')) return;
         e.preventDefault();
-        search.showModal();
+        if (search) search.showModal();
+        else $('#problem-list input[name=q]')?.focus();
     });
     $('[data-practice-link]')?.addEventListener('click', () => $('[data-tab="practice"]')?.click());
     all('button.copy').forEach(button => {
@@ -77,6 +98,30 @@
             setTimeout(() => { label.textContent = '복사'; }, 2000);
         };
     });
+
+    const timer = $('#timer[data-start]');
+    if (timer) {
+        const { start, end, clock, ended } = timer.dataset;
+        const offset = Number(clock) - Date.now();
+        function tick() {
+            const now = Date.now() + offset;
+            if (ended === '1' || now > Number(end)) {
+                timer.textContent = '대회 종료';
+                return;
+            }
+            const before = now < Number(start);
+            const seconds = Math.floor(((before ? start : end) - now) / 1000);
+            const days = Math.floor(seconds / 86400);
+            const hours = Math.floor(seconds / 3600) % 24;
+            const minutes = Math.floor(seconds / 60) % 60;
+            const duration = days
+                ? `${days}일 ${hours}시간 ${minutes}분`
+                : `${hours}시간 ${minutes}분 ${seconds % 60}초`;
+            timer.textContent = (before ? '시작까지 ' : '종료까지 ') + duration;
+            setTimeout(tick, 1000);
+        }
+        tick();
+    }
 
     const list = $('#problem-list');
     const savedKey = 'saved:' + script.dataset.account;

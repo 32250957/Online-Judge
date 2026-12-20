@@ -51,7 +51,7 @@
     <button type="button" onclick="selectFilteredUsers(true)">필터 결과 전체 선택</button>
     <button type="button" onclick="selectFilteredUsers(false)">필터 결과 선택 해제</button>
     <span class="hint" id="userFilterCount"></span>
-    <input type="text" name="new_password" form="adminBulkUserForm" value="changeme1234" minlength="8" maxlength="20" placeholder="초기화 비밀번호">
+    <input type="text" name="new_password" form="adminBulkUserForm" value="changeme1234" minlength="8" maxlength="128" placeholder="초기화 비밀번호">
     <button type="submit" form="adminBulkUserForm" formaction="/admin/users/bulk-reset-password" onclick="return confirmDanger(document.getElementById('adminBulkUserForm'), '일괄 초기화하겠습니다', '선택한 회원의 비밀번호를 초기화합니다.');">선택 비밀번호 초기화</button>
 </div>
 <table>
@@ -93,7 +93,7 @@
                     </form>
                     <form action="/admin/users/{{ item.id }}/unban-submit" method="post"><button type="submit">제한 해제</button></form>
                     <form action="/admin/users/{{ item.id }}/reset-password" method="post" class="inline-form stacked-inline-form" onsubmit="return confirmDanger(this, '초기화하겠습니다', '이 사용자의 비밀번호를 초기화합니다.');">
-                        <input type="text" name="new_password" minlength="8" maxlength="20" placeholder="새 비밀번호" required>
+                        <input type="text" name="new_password" minlength="8" maxlength="128" placeholder="새 비밀번호" required>
                         <button type="submit">비밀번호 초기화</button>
                     </form>
                     <form action="/admin/users/{{ item.id }}/delete" method="post" class="inline-form stacked-inline-form" onsubmit="return confirm('정말 이 회원을 탈퇴 처리할까요? 제출 기록/게시글/댓글은 유지되고 작성자는 탈퇴한 사용자로 표시됩니다.');">

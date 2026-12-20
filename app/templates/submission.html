@@ -6,10 +6,10 @@
     <p><b>문제:</b> {% if contest_link %}{{ contest_link.label }}{% else %}{{ submission.problem_id }}{% endif %}</p>
     <p><b>대회:</b> {{ submission.contest.title if submission.contest else "-" }}</p>
     <p><b>언어:</b> {{ submission.language }}</p>
-    <p><b>상태:</b> <span id="judge-status">{{ submission.judge_status }}</span></p>
-    <p><b>결과:</b> <span id="judge-result" class="result {{ submission.result }}">{{ result_label(submission.result) }}</span></p>
+    {% set code = verdict_code(submission) %}
+    <p><b>결과:</b> <span id="judge-result" aria-live="polite" class="pill {{ code }}">{{ result_label(code) }}</span></p>
     <p><b>실행시간:</b> <span id="runtime-ms">{{ submission.runtime_ms }}</span> ms</p>
-    <p><b>메모리:</b> <span id="memory-kb">{{ submission.memory_kb }}</span> KB</p>
+    <p><b>메모리:</b> <span id="memory-kb">{{ "{:,}".format(submission.memory_kb or 0) }}</span> KB</p>
     <p><b>코드 공개 설정:</b> {% if submission.contest_id %}대회 제출 비공개{% elif submission.problem.force_private_submission %}문제 강제 비공개{% else %}{{ visibility_label(submission.visibility) }}{% endif %}</p>
 {% if user and user.is_admin %}
 <form action="/admin/submissions/{{ submission.id }}/rejudge" method="post" class="inline-actions" onsubmit="return confirmDanger(this, '재채점하겠습니다', '이 제출을 재채점 큐에 넣습니다.');">
@@ -38,15 +38,12 @@
 {% if submission.judge_status not in ["DONE", "FAILED"] %}
 <script>
 const submissionId = {{ submission.id }};
-const RESULT_LABELS = {AC: "맞았습니다!!", RE: "런타임 에러", CE: "컴파일 에러", TLE: "시간 초과", MLE: "메모리 초과", WA: "틀렸습니다", WAITING: "채점 대기", JUDGING: "채점 중", SE: "시스템 에러"};
-function resultLabel(code) { return RESULT_LABELS[code] || code || "채점 대기"; }
 function applySubmissionStatus(data) {
-    document.getElementById("judge-status").textContent = data.judge_status;
     const resultEl = document.getElementById("judge-result");
-    resultEl.textContent = resultLabel(data.result || "WAITING");
-    resultEl.className = `result ${data.result || ''}`;
+    resultEl.textContent = data.verdict_label;
+    resultEl.className = 'pill ' + data.verdict;
     document.getElementById("runtime-ms").textContent = data.runtime_ms ?? 0;
-    document.getElementById("memory-kb").textContent = data.memory_kb ?? 0;
+    document.getElementById("memory-kb").textContent = (data.memory_kb ?? 0).toLocaleString('ko-KR');
     const detailEl = document.getElementById("submission-detail");
     if (detailEl && data.detail) detailEl.textContent = data.detail;
 }

@@ -9,7 +9,7 @@
 </div>
 <section id="problem-list" class="card">
     <form method="get" class="filters">
-        <label class="input">{{ icon('find') }}<input type="search" aria-label="문제 검색" name="q" value="{{ q }}" placeholder="문제 번호, 제목, 출처 검색"></label>
+        <label class="input">{{ icon('find') }}<input type="search" aria-label="문제 검색" name="q" value="{{ q }}" placeholder="문제 번호, 제목, 출처 검색"><kbd>/</kbd></label>
         <select name="tag" aria-label="태그">
             <option value="">태그 전체</option>
             {% for item in algorithm_tags %}
@@ -27,22 +27,30 @@
         <a href="/problems" class="more">초기화</a>
     </form>
     <div class="row segments">
+        {% if user %}
         <div class="tabs">
-            {% for key,label in [('', '전체'), ('solved','해결'), ('tried','시도 중'), ('unsolved','미해결'), ('saved','저장')] if user or key in ['', 'saved'] %}
+            {% for key,label in [('', '전체'), ('solved','해결'), ('tried','시도 중'), ('unsolved','미해결'), ('saved','저장')] %}
             <button type="button" data-view="{{ key }}">{{ label }}</button>
             {% endfor %}
         </div>
-        <label class="switch"><input type="checkbox" data-tags>태그 표시</label>
+        {% else %}
+        <span class="dim">전체 문제</span>
+        {% endif %}
+        <div class="row options">
+            <label class="switch mobile-stats"><input type="checkbox" data-stats>통계 표시</label>
+            <label class="switch"><input type="checkbox" data-tags>태그 표시</label>
+        </div>
     </div>
     <div class="scroll">
         <table class="catalog">
-            <thead><tr><th>번호</th><th>문제</th><th>상태</th><th data-tag>태그</th><th>티어</th>{% if user and user.is_admin %}<th>관리</th>{% endif %}<th>저장</th></tr></thead>
+            <thead><tr><th>번호</th><th>문제</th><th>상태</th><th data-tag>태그</th><th>티어</th>
+                <th class="metric">맞힌 사람</th><th class="metric">제출 수</th><th class="metric">정답 비율</th>{% if user and user.is_admin %}<th>관리</th>{% endif %}{% if user %}<th class="save-cell">저장</th>{% endif %}</tr></thead>
             <tbody>
                 {% for problem in problems %}
                 {% set state = states.get(problem.id, '') %}
                 <tr data-pid="{{ problem.id }}" data-state="{{ state }}" data-level="{{ tier_group(problem.tier) }}" data-ready="{{ 1 if problem.is_judge_ready and problem.is_public else 0 }}">
                     <td class="mono dim">{{ problem.id }}</td>
-                    <td><a class="strong" href="/problems/{{ problem.id }}"><small class="phoneNum">{{ problem.id }}</small>{{ problem.title }}</a></td>
+                    <td><a class="strong" href="/problems/{{ problem.id }}"><small class="phoneNum">{{ problem.id }}</small>{{ problem_title(problem) }}</a></td>
                     <td>
                         {% if state == 'solved' %}<span class="pill green">해결</span>{% elif state == 'tried' %}<span class="pill amber">시도 중</span>{% endif %}
                         {% if user and user.is_admin %}{% for badge in problem_status_badges(problem) %}<span class="badge badge-{{ badge.kind }}">{{ badge.label }}</span> {% endfor %}
@@ -50,6 +58,10 @@
                     </td>
                     <td class="dim" data-tag>{{ problem_tags_display.get(problem.id, '-') }}</td>
                     <td>{{ tier_badge(problem.tier) }}</td>
+                    {% set totals = stats.get(problem.id) %}
+                    <td class="metric">{{ "{:,}".format(totals.solvers) if totals else 0 }}</td>
+                    <td class="metric">{{ "{:,}".format(totals.total) if totals else 0 }}</td>
+                    <td class="metric">{{ totals.rate if totals else '–' }}</td>
                     {% if user and user.is_admin %}
                     <td>
                         <div class="management-actions">
@@ -58,12 +70,13 @@
                         </div>
                     </td>
                     {% endif %}
-                    <td>{{ bookmark(problem.id) }}</td>
+                    {% if user %}<td class="save-cell">{{ bookmark(problem.id) }}</td>{% endif %}
                 </tr>
                 {% endfor %}
             </tbody>
         </table>
         <p data-empty class="empty" aria-live="polite" hidden>조건에 맞는 문제가 없습니다.</p>
     </div>
+    <p class="hint stats-note">채점이 끝난 일반 제출만 집계합니다. 정답 비율은 전체 집계 건수 중 정답 제출의 비율입니다.</p>
 </section>
 {% endblock %}
