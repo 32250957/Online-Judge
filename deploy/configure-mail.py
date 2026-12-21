@@ -21,7 +21,7 @@ def configure(path, site, sender, password):
         raise SystemExit("발신 주소를 확인하세요.")
     if not re.fullmatch(r"[a-zA-Z0-9]{16}", password):
         raise SystemExit("Google 계정에서 발급한 앱 비밀번호 16자리를 입력하세요.")
-    settings = dict(OJ_SITE_URL=site, OJ_SMTP_HOST="smtp.gmail.com", OJ_SMTP_PORT="465",
+    settings = dict(OJ_SITE_URL=site, OJ_SUPPORT_EMAIL="noreplygoj@gmail.com", OJ_SMTP_HOST="smtp.gmail.com", OJ_SMTP_PORT="465",
                     OJ_SMTP_FROM=sender, OJ_SMTP_USER=sender, OJ_SMTP_PASSWORD=password)
     lines = [line for line in path.read_text().splitlines()
              if line.partition("=")[0].strip() not in settings]
@@ -48,7 +48,7 @@ if __name__ == "__main__":
             or ENV.with_name("judge.env").exists()):
         raise SystemExit("웹 전용 VM 터미널에서 sudo로 실행하세요.")
     url = input("GOJ 공개 주소 (예: https://oj.example.org) > ").strip()
-    sender = input("Gmail 발신 주소 [kyw060423@gmail.com] > ").strip().lower() or "kyw060423@gmail.com"
+    sender = input("Gmail 발신 주소 [noreplygoj@gmail.com] > ").strip().lower() or "noreplygoj@gmail.com"
     password = getpass.getpass("Google 앱 비밀번호 (일반 로그인 암호 사용 금지) > ").replace(" ", "")
     configure(ENV, url, sender, password)
     print("Gmail 로그인 확인 및 저장 완료. 웹 패치 설치 또는 oj-web 재시작 시 반영됩니다.")

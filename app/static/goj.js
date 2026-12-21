@@ -155,18 +155,25 @@
         tick();
     }
 
+    const birthDate = $('#birth-date');
+    if (birthDate) {
+        const feedback = $('#age-feedback');
+        const checkAge = () => {
+            const tooYoung = birthDate.validity.rangeOverflow;
+            const message = tooYoung ? '만 14세 미만은 아래 법정대리인 가입 절차를 이용하세요.' : '';
+            birthDate.setCustomValidity(message);
+            feedback.textContent = message;
+            feedback.hidden = !tooYoung;
+        };
+        birthDate.addEventListener('input', checkAge);
+        checkAge();
+    }
+
     const currentPage = $('.admin-nav [aria-current]');
     if (currentPage) {
         const nav = currentPage.parentElement;
         nav.scrollLeft = currentPage.offsetLeft - nav.offsetLeft - (nav.clientWidth - currentPage.offsetWidth) / 2;
     }
-    all('.ops-links a[href^="#"]').forEach(link => {
-        link.addEventListener('click', () => {
-            const task = document.getElementById(link.hash.slice(1));
-            if (task) task.open = true;
-        });
-    });
-
     const banner = $('[data-banner-editor]');
     if (banner) {
         const mode = $('#banner-mode');

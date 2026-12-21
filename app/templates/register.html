@@ -5,12 +5,6 @@
 <section class="auth enroll">
     <div class="auth-brand">{{ goj_mark() }} GOJ</div>
     <h1>{{ '법정대리인과 가입하기' if child else '회원가입' }}</h1>
-    {% if not finish %}
-    <nav class="choice-tabs" aria-label="가입 방법">
-        <a href="/register" {% if not child %}aria-current="page"{% endif %}>만 14세 이상</a>
-        <a href="/register?kind=consent" {% if child %}aria-current="page"{% endif %}>만 14세 미만</a>
-    </nav>
-    {% endif %}
     <div class="enroll-track"><span></span><span {% if finish %}class="on"{% endif %}></span></div>
     {% if finish and kind == 'consent' %}
     <div class="box">
@@ -20,17 +14,23 @@
     </div>
     {% elif not finish %}
     <form action="/register/send" method="post" class="box">
-        <h2>{{ '보호자에게 동의 요청하기' if child else '이메일 확인' }}</h2>
+        <h2>{{ '보호자에게 동의 요청하기' if child else '생년월일과 이메일 확인' }}</h2>
         <p>{{ '부모님 등 법정대리인과 함께 진행해 주세요. 지금은 보호자의 이메일만 필요해요.' if child else '인증번호를 받은 뒤 아이디와 비밀번호를 설정해요.' }}</p>
         {% if error %}<div class="error-box" role="alert">{{ error }}</div>{% endif %}
         <input type="hidden" name="kind" value="{{ kind }}">
+        {% if not child %}
+        <label for="birth-date">생년월일</label>
+        <input type="date" name="birth_date" id="birth-date" autocomplete="bday" min="1900-01-01" max="{{ cutoff.isoformat() }}" required aria-describedby="birth-hint">
+        <p id="birth-hint" class="hint">실제 생년월일을 입력해 주세요. 만 나이 계산에만 사용하고 저장하지 않아요.</p>
+        <p id="age-feedback" role="status" hidden></p>
+        <p id="guardian-guide"><a href="/register?kind=consent">만 14세 미만은 법정대리인과 가입하기 →</a></p>
+        {% endif %}
         <label for="email">{{ '법정대리인 ' if child }}이메일</label>
         <input type="email" name="email" id="email" value="{{ email }}" placeholder="name@example.com" required maxlength="254" autocomplete="email">
         <p class="hint">메일 발송과 부정 요청 방지를 위해 주소를 사용해요. 가입 전 인증 요청 기록은 7일간 유효하며 만료 후 다음 요청 시 정리해요. 거부하면 가입을 진행할 수 없어요. <a href="/privacy" target="_blank" rel="noopener">처리방침 ↗</a></p>
-        {% if not child %}<label class="remember"><input type="checkbox" name="age" required value="14"> 만 14세 이상입니다.</label>{% endif %}
-        <label class="remember"><input type="checkbox" name="mail_consent" required value="{{ policy_version }}"> {{ '법정대리인에게 동의 요청 메일을 보냅니다.' if child else '인증 메일 발송을 위한 이메일 수집·이용에 동의합니다.' }}</label>
+        <label class="remember"><input type="checkbox" name="mail_consent" required value="{{ policy_version }}"> {{ '법정대리인에게 동의 요청 메일을 보냅니다.' if child else '연령 확인과 인증 메일 발송을 위한 생년월일·이메일 수집 및 이용에 동의합니다.' }}</label>
         <button class="btn primary" type="submit">{{ '동의 요청 보내기' if child else '인증번호 받기' }} →</button>
-        {% if child %}<a href="/register?kind=guardian">이미 가입 코드를 받았어요</a>{% endif %}
+        {% if child %}<a href="/register?kind=guardian">이미 가입 코드를 받았어요</a><a href="/register">일반 가입으로 돌아가기</a>{% endif %}
     </form>
     {% else %}
     <form action="/register" method="post" class="box">
@@ -49,6 +49,9 @@
         {{ password_field("password", "비밀번호", "8~128자로 입력하세요", true) }}
         {{ password_field("password_confirm", "비밀번호 확인", "비밀번호를 한 번 더 입력하세요", true) }}
         {% include "partials/agreements.html" %}
+        {% if not child %}
+        <p class="hint">허위 생년월일로 법정대리인 동의를 건너뛴 사실이 확인되면 계정이 탈퇴 처리될 수 있어요.</p>
+        {% endif %}
         <button class="btn primary" type="submit">가입 완료</button>
     </form>
     {% endif %}

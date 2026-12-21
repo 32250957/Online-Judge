@@ -3173,7 +3173,7 @@ def policy_page(request: Request, db: Session = Depends(get_db)):
 
 def signup_page(request, kind="normal", **fields):
     return templates.TemplateResponse("register.html", {
-        "request": request, "user": None, "kind": kind, **fields,
+        "request": request, "user": None, "kind": kind, "cutoff": signup.age_cutoff(now().date()), **fields,
     })
 
 
@@ -3187,11 +3187,17 @@ def register_page(request: Request, kind: str = "normal", db: Session = Depends(
 
 @app.post("/register/send")
 def send_signup_code(request: Request, email: str = Form(""), kind: str = Form("normal"),
-                     mail_consent: str = Form(""), age: str = Form(""), db: Session = Depends(get_db)):
+                     mail_consent: str = Form(""), birth_date: str = Form(""), db: Session = Depends(get_db)):
     if get_current_user(request, db) or kind not in {"normal", "consent"}:
         raise HTTPException(status_code=403)
     recipient = signup.address(email)
-    if not recipient or mail_consent != signup.VERSION or (kind == "normal" and age != "14"):
+    if kind == "normal":
+        age_group = signup.check_birth_date(birth_date, now().date())
+        if age_group == "invalid":
+            return signup_page(request, error="올바른 생년월일을 입력해 주세요.")
+        if age_group == "guardian":
+            return signup_page(request, "consent", error="만 14세 미만은 법정대리인과 함께 가입해 주세요.")
+    if not recipient or mail_consent != signup.VERSION:
         return signup_page(request, kind, error="이메일 주소와 필수 확인 항목을 다시 확인해 주세요.")
     try:
         sent = signup.issue(db, recipient, request.client.host if request.client else "", kind, utc_now())
@@ -3209,13 +3215,15 @@ def guardian_page(request: Request, db: Session = Depends(get_db)):
 
 @app.post("/admin/guardians")
 def approve_guardian(request: Request, email: str = Form(""), reference: str = Form(""),
+                     relationship: str = Form(""),
                      confirmed: str = Form(""), db: Session = Depends(get_db)):
     admin = require_admin(request, db)
     recipient = signup.address(email)
     now_utc = utc_now()
-    if not recipient or confirmed != "yes" or not signup.consume(db, recipient, "consent", reference, now_utc):
+    if (not recipient or confirmed != "yes" or relationship not in {"school", "in_person"}
+            or not signup.consume(db, recipient, "consent", reference, now_utc)):
         raise HTTPException(status_code=400, detail="회신 주소와 유효한 요청 번호, 확인 항목을 점검해 주세요.")
-    audit_log(db, request, admin, "guardian_approval", "signup", None, f"법정대리인 회신 확인 · {signup.VERSION}")
+    audit_log(db, request, admin, "guardian_approval", "signup", None, f"법정대리인 회신 및 관계 확인 · {relationship} · {signup.VERSION}")
     try:
         signup.issue(db, recipient, request.client.host if request.client else "", "guardian", now_utc, admin.id)
     except signup.DeliveryError:
@@ -3226,7 +3234,7 @@ def approve_guardian(request: Request, email: str = Form(""), reference: str = F
 @app.post("/register")
 def register(request: Request, username: str = Form(...), password: str = Form(...),
              password_confirm: str = Form(""), email: str = Form(""), code: str = Form(""),
-             kind: str = Form("normal"), terms: str = Form(""), rules: str = Form(""),
+             kind: str = Form("normal"), age: str = Form(""), terms: str = Form(""), rules: str = Form(""),
              privacy: str = Form(""), db: Session = Depends(get_db)):
     if get_current_user(request, db) or kind not in {"normal", "guardian"}:
         raise HTTPException(status_code=403)
@@ -3241,6 +3249,8 @@ def register(request: Request, username: str = Form(...), password: str = Form(.
         return error(invalid)
     if password != password_confirm:
         return error("비밀번호가 일치하지 않습니다.")
+    if kind == "normal" and age != "14":
+        return error("만 14세 이상임을 확인해야 일반 가입을 완료할 수 있어요.")
     if not all(value == signup.VERSION for value in (terms, rules, privacy)):
         return error("최신 약관, 개인정보 수집·이용 안내와 이용 규칙을 각각 확인해 주세요.")
     if not recipient or not code.strip():
@@ -6377,9 +6387,6 @@ def bulk_add_existing_group_members(group_id: int, request: Request, csv_text: s
 def bulk_create_group_members(group_id: int, request: Request, csv_text: str = Form(""), csv_file: UploadFile | None = File(None), confirm_text: str = Form(""), school_consent: str = Form(""), db: Session = Depends(get_db)):
     user = require_login(request, db)
     require_confirm_text(confirm_text, "bulk_create")
-    if school_consent != signup.VERSION:
-        raise HTTPException(status_code=400, detail="학생 정보 처리 근거와 사전 동의를 확인해 주세요.")
-    audit_log(db, request, user, "school_consent", "user", None, f"학생 계정 생성 사전 절차 확인 · {signup.VERSION}")
     group = db.query(Group).filter(Group.id == group_id).first()
     if group is None:
         raise HTTPException(status_code=404, detail="Group not found")

@@ -2,6 +2,66 @@
 {% block content %}
 <div class="page-title"><h1>회원 관리</h1><span class="pill violet">전체 {{ users|length }}명</span></div>
 {% if message %}<div class="info-box">{{ message }}</div>{% endif %}
+{% set item = users|selectattr("id", "equalto", request.query_params.get("member")|int)|rejectattr("is_deleted")|first %}
+{% if item %}
+<div class="member-heading">
+    <div><a href="/admin/users">← 회원 목록</a><h2>{{ item.username }} <small>#{{ item.id }}</small></h2></div>
+    <span class="pill violet">{{ "관리자" if item.is_admin else "일반 회원" }}</span>
+</div>
+<nav class="work-tabs" data-workspace="member" aria-label="회원 관리"></nav>
+<section class="box work-form" id="profile" data-panel="member" data-label="기본 정보">
+    <h3>가입 및 학교 정보</h3>
+    <p class="hint">가입 기록 · {% if item.guardian_checked_at %}법정대리인 동의 확인 ({{ item.guardian_checked_at|kst_time }}){% elif item.email_verified_at %}일반 이메일 인증{% elif item.policy_version == 'school-pending' %}학교 계정 · 최초 확인 대기{% else %}학교 발급 또는 기존 계정{% endif %}{% if item.policy_version %} · {{ item.policy_version }}{% endif %}</p>
+    <form action="/admin/users/{{ item.id }}/profile" method="post">
+        <div class="field-pair">
+            <label>이름<input type="text" name="full_name" value="{{ item.full_name }}"></label>
+            <label>학번<input type="text" name="student_id" value="{{ item.student_id }}"></label>
+        </div>
+        <button type="submit">정보 저장</button>
+    </form>
+</section>
+{% if item.id != user.id %}
+<section class="box work-form" id="limits" data-panel="member" data-label="제출 제한">
+    <h3>제출 제한</h3>
+    {% if item.submit_banned_until and item.submit_banned_until > now %}
+    <form action="/admin/users/{{ item.id }}/unban-submit" method="post">
+        <p>{{ item.submit_banned_until|plain_time }}까지 · {{ item.ban_reason or '사유 없음' }}</p>
+        <button type="submit" class="secondary">제한 해제</button>
+    </form>
+    {% else %}<p class="hint">현재 제한 없이 제출할 수 있어요.</p>{% endif %}
+    <form action="/admin/users/{{ item.id }}/ban-submit" method="post">
+        <label>제한 시간(초)<input type="number" name="seconds" value="10" min="1" required></label>
+        <label>제한 사유<input type="text" name="reason"></label>
+        <button type="submit">제한 적용</button>
+    </form>
+</section>
+<section id="access" data-panel="member" data-label="권한과 비밀번호" class="box work-form">
+    <h3>관리자 권한</h3>
+    <form action="/admin/users/{{ item.id }}/toggle-admin" method="post">
+        <label><input type="checkbox" required> 이 회원의 관리자 권한을 변경합니다.</label>
+        <button class="secondary" type="submit">{{ "관리자 해제" if item.is_admin else "관리자 지정" }}</button>
+    </form>
+    <form action="/admin/users/{{ item.id }}/reset-password" method="post">
+        <label class="verify-action">이 사용자의 비밀번호를 초기화합니다. 확인 문구 <strong>초기화하겠습니다</strong> 입력
+            <input name="confirm_text" autocomplete="off" required pattern="초기화하겠습니다">
+        </label>
+        <label>새 비밀번호<input type="password" autocomplete="new-password" name="new_password" minlength="8" maxlength="128" required></label>
+        <button type="submit">비밀번호 초기화</button>
+    </form>
+</section>
+<section class="box work-form danger-zone" id="remove" data-panel="member" data-label="탈퇴 처리">
+    <h3>회원 탈퇴</h3>
+    <p>연령 제보는 당사자의 설명과 보호자 동의 여부를 먼저 확인하세요. 제보만으로 탈퇴 처리하지 마세요.</p>
+    <p>제출 기록과 게시글, 댓글은 유지되고 작성자는 탈퇴한 사용자로 표시됩니다.</p>
+    <form action="/admin/users/{{ item.id }}/delete" method="post">
+        <label>확인을 위해 {{ item.username }} 입력<input type="text" name="confirm_text" autocomplete="off" required></label>
+        <button type="submit" class="danger">회원 삭제</button>
+    </form>
+</section>
+{% endif %}
+{% else %}
+<nav class="work-tabs" data-workspace="users" aria-label="회원 작업"></nav>
+<section data-panel="users" data-label="회원 목록" id="members">
 <div class="box admin-user-tools">
     <div class="filter-grid">
         <div>
@@ -25,35 +85,15 @@
             </select>
         </div>
     </div>
-    <details>
-        <summary>CSV로 계정 일괄 생성</summary>
-        <p class="hint">첫 줄은 username,password,full_name,student_id 형식입니다. 이미 존재하는 아이디는 건너뜁니다.</p>
-        <form action="/admin/users/bulk-create" method="post" enctype="multipart/form-data" onsubmit="return confirmDanger(this, '일괄 생성하겠습니다', 'CSV 내용대로 계정을 일괄 생성합니다.');">
-            <input type="file" name="csv_file" accept=".csv,text/csv">
-            <p class="hint">또는 아래에 직접 붙여넣을 수 있습니다.</p>
-            <textarea name="csv_text" class="short-code-textarea" placeholder="username,password,full_name,student_id\nstudent01,1234,홍길동,10101"></textarea>
-            <label><input type="checkbox" name="school_consent" value="{{ policy_version }}" required> 학교의 학생 정보 처리 근거와 사전 안내를 확인했습니다. 만 14세 미만 학생은 필요한 법정대리인 동의도 확인했습니다.</label>
-            <button type="submit">계정 일괄 생성</button>
-        </form>
-    </details>
-    <details>
-        <summary>CSV로 기존 회원 이름/학번 일괄 등록</summary>
-        <p class="hint">첫 줄은 username,full_name,student_id 형식입니다. username이 일치하는 기존 회원의 이름/학번만 수정합니다.</p>
-        <form action="/admin/users/bulk-update-profile" method="post" enctype="multipart/form-data">
-            <input type="file" name="csv_file" accept=".csv,text/csv">
-            <p class="hint">또는 아래에 직접 붙여넣을 수 있습니다.</p>
-            <textarea name="csv_text" class="short-code-textarea" placeholder="username,full_name,student_id\nstudent01,홍길동,10101"></textarea>
-            <button type="submit">이름/학번 일괄 등록</button>
-        </form>
-    </details>
 </div>
 <form id="adminBulkUserForm" method="post"></form>
 <div class="card bulk-actions">
     <button type="button" class="secondary" onclick="selectFilteredUsers(true)">필터 결과 전체 선택</button>
     <button type="button" class="secondary" onclick="selectFilteredUsers(false)">필터 결과 선택 해제</button>
     <span class="hint" id="userFilterCount"></span>
-    <input type="text" name="new_password" form="adminBulkUserForm" value="changeme1234" minlength="8" maxlength="128" placeholder="초기화 비밀번호">
-    <button type="submit" class="danger" form="adminBulkUserForm" formaction="/admin/users/bulk-reset-password" onclick="return confirmDanger(document.getElementById('adminBulkUserForm'), '일괄 초기화하겠습니다', '선택한 회원의 비밀번호를 초기화합니다.');">선택 비밀번호 초기화</button>
+    <input type="password" autocomplete="new-password" required name="new_password" form="adminBulkUserForm" minlength="8" maxlength="128" placeholder="초기화 비밀번호">
+    <input name="confirm_text" form="adminBulkUserForm" placeholder="일괄 초기화하겠습니다" aria-label="확인 문구 일괄 초기화하겠습니다 입력" pattern="일괄 초기화하겠습니다" required autocomplete="off">
+    <button type="submit" class="danger" form="adminBulkUserForm" formaction="/admin/users/bulk-reset-password">선택 비밀번호 초기화</button>
 </div>
 <div class="card scroll user-list"><table>
     <thead><tr><th>선택</th><th>번호</th><th>아이디</th><th>상태</th><th>이름/학번</th><th>관리자</th><th>암호 변경</th><th>제출 제한</th><th>관리</th></tr></thead>
@@ -65,14 +105,7 @@
             <td>{{ item.username }}</td>
             <td>{% if item.is_deleted %}<span class="badge danger">탈퇴</span>{% else %}활성{% endif %}</td>
             <td>{% if not item.is_deleted %}
-                <details class="edit-profile">
-                    <summary>{{ item.full_name or '이름 미등록' }} · {{ item.student_id or '학번 미등록' }}</summary>
-                    <form action="/admin/users/{{ item.id }}/profile" method="post" class="inline-form stacked-inline-form">
-                    <input type="text" name="full_name" value="{{ item.full_name }}" placeholder="이름">
-                    <input type="text" name="student_id" value="{{ item.student_id }}" placeholder="학번">
-                    <button type="submit">저장</button>
-                </form>
-                </details>
+                {{ item.full_name or '이름 미등록' }} · {{ item.student_id or '학번 미등록' }}
                 {% else %}–{% endif %}
             </td>
             <td>{{ "관리자" if item.is_admin else "일반" }}</td>
@@ -83,31 +116,36 @@
                 {% else %}없음{% endif %}
             </td>
             <td>
-                {% if item.id != user.id and not item.is_deleted %}
-                <details>
-                    <summary>회원 관리</summary>
-                    <form action="/admin/users/{{ item.id }}/toggle-admin" method="post"><button type="submit">{% if item.is_admin %}관리자 해제{% else %}관리자 지정{% endif %}</button></form>
-                    <form action="/admin/users/{{ item.id }}/ban-submit" method="post" class="inline-form stacked-inline-form">
-                        <input type="number" name="seconds" value="10" min="1">
-                        <input type="text" name="reason" placeholder="사유">
-                        <button type="submit">초 단위 제출 제한</button>
-                    </form>
-                    <form action="/admin/users/{{ item.id }}/unban-submit" method="post"><button type="submit">제한 해제</button></form>
-                    <form action="/admin/users/{{ item.id }}/reset-password" method="post" class="inline-form stacked-inline-form" onsubmit="return confirmDanger(this, '초기화하겠습니다', '이 사용자의 비밀번호를 초기화합니다.');">
-                        <input type="text" name="new_password" minlength="8" maxlength="128" placeholder="새 비밀번호" required>
-                        <button type="submit">비밀번호 초기화</button>
-                    </form>
-                    <form action="/admin/users/{{ item.id }}/delete" method="post" class="inline-form stacked-inline-form" onsubmit="return confirm('정말 이 회원을 탈퇴 처리할까요? 제출 기록/게시글/댓글은 유지되고 작성자는 탈퇴한 사용자로 표시됩니다.');">
-                        <input type="text" name="confirm_text" placeholder="삭제하려면 아이디 입력: {{ item.username }}" required>
-                        <button type="submit" class="danger">회원 삭제</button>
-                    </form>
-                </details>
+                {% if not item.is_deleted %}<a class="button secondary" href="/admin/users?member={{ item.id }}">관리 →</a>
                 {% else %}–{% endif %}
             </td>
         </tr>
         {% endfor %}
     </tbody>
 </table></div>
+</section>
+<section class="box work-form" data-panel="users" id="create" data-label="계정 일괄 생성"><h3>CSV로 계정 일괄 생성</h3>
+        <p class="hint">첫 줄은 username,password,full_name,student_id 형식입니다. 이미 존재하는 아이디는 건너뜁니다.</p>
+        <form action="/admin/users/bulk-create" method="post" enctype="multipart/form-data">
+        <label class="verify-action">CSV 내용대로 계정을 일괄 생성합니다. 확인 문구 <strong>일괄 생성하겠습니다</strong> 입력
+            <input name="confirm_text" autocomplete="off" required pattern="일괄 생성하겠습니다">
+        </label>
+            <input type="file" name="csv_file" accept=".csv,text/csv">
+            <p class="hint">또는 아래에 직접 붙여넣을 수 있습니다.</p>
+            <textarea name="csv_text" class="short-code-textarea" placeholder="username,password,full_name,student_id\nstudent01,임시비밀번호8자이상,홍길동,10101"></textarea>
+            <label><input type="checkbox" name="school_consent" value="{{ policy_version }}" required> 학교의 학생 정보 처리 근거와 사전 안내를 확인했습니다. 만 14세 미만 학생은 필요한 법정대리인 동의도 확인했습니다.</label>
+            <button type="submit">계정 일괄 생성</button>
+        </form>
+    </section>
+<section class="box work-form" data-panel="users" id="update" data-label="이름·학번 등록"><h3>CSV로 기존 회원 이름/학번 일괄 등록</h3>
+        <p class="hint">첫 줄은 username,full_name,student_id 형식입니다. username이 일치하는 기존 회원의 이름/학번만 수정합니다.</p>
+        <form action="/admin/users/bulk-update-profile" method="post" enctype="multipart/form-data">
+            <input type="file" name="csv_file" accept=".csv,text/csv">
+            <p class="hint">또는 아래에 직접 붙여넣을 수 있습니다.</p>
+            <textarea name="csv_text" class="short-code-textarea" placeholder="username,full_name,student_id\nstudent01,홍길동,10101"></textarea>
+            <button type="submit">이름/학번 일괄 등록</button>
+        </form>
+    </section>
 <script>
 function userRowMatches(row) {
     const keyword = document.getElementById("userSearch").value.trim().toLowerCase();
@@ -141,4 +179,5 @@ function selectFilteredUsers(checked) {
 }
 window.addEventListener("DOMContentLoaded", filterUsers);
 </script>
+{% endif %}
 {% endblock %}

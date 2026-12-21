@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>{% if problem %}문제 수정{% else %}일반 문제 추가{% endif %}</h2>
+<div class="page-title"><h2>{% if problem %}문제 수정{% else %}일반 문제 추가{% endif %}{% if problem %} · {{ problem.title }}{% endif %}</h2><a class="button secondary" href="/admin/problems">문제 목록</a></div>
 {% if error %}<div class="error-box">{{ error }}</div>{% endif %}
 
 {% if problem %}
@@ -12,14 +12,14 @@
         <span class="badge badge-{{ badge.kind }}">{{ badge.label }}</span>
     {% endfor %}
     </p>
-    <table class="compact-table">
-        <tbody>
-            <tr><th>테스트케이스 쌍</th><td>{{ tc_status.pair_count }}개</td></tr>
-            <tr><th>입력 파일</th><td>{{ tc_status.input_count }}개</td></tr>
-            <tr><th>출력 파일</th><td>{{ tc_status.output_count }}개</td></tr>
-            <tr><th>상태</th><td>{% if tc_status.ok %}<span class="success-text">정상</span>{% else %}<span class="danger-text">점검 필요</span>{% endif %}</td></tr>
-        </tbody>
-    </table>
+    <dl class="case-metrics">
+
+            <div><dt>테스트케이스 쌍</dt><dd>{{ tc_status.pair_count }}개</dd></div>
+            <div><dt>입력 파일</dt><dd>{{ tc_status.input_count }}개</dd></div>
+            <div><dt>출력 파일</dt><dd>{{ tc_status.output_count }}개</dd></div>
+            <div><dt>상태</dt><dd>{% if tc_status.ok %}<span class="success-text">정상</span>{% else %}<span class="danger-text">점검 필요</span>{% endif %}</dd></div>
+
+    </dl>
     {% if tc_status.issues %}
     <ul class="danger-text">{% for issue in tc_status.issues %}<li>{{ issue }}</li>{% endfor %}</ul>
     {% else %}
@@ -28,8 +28,12 @@
 </section>
 {% endif %}
 
-<form action="{{ action }}" method="post" class="box">
-    {% if not problem %}
+<div class="problem-desk">
+<nav class="work-tabs" data-workspace="problem" aria-label="문제 편집"></nav>
+<form action="{{ action }}" method="post" class="problem-editor">
+<section id="basic" data-panel="problem" data-label="기본 정보" class="box work-form">
+<h3>기본 정보</h3>
+{% if not problem %}
     <label>문제 번호</label><input type="number" name="problem_id" required>
     {% else %}
     <p><b>문제 번호:</b> {{ problem.id }} {% if problem.is_contest_only %}(대회 전용){% endif %}</p>
@@ -59,52 +63,58 @@
         <div><label>오류를 찾은 사람</label><input type="text" name="error_finder" value="{{ problem.error_finder if problem else '' }}" placeholder="예: 검수자 이름"></div>
         <div><label>오타를 찾은 사람</label><input type="text" name="typo_finder" value="{{ problem.typo_finder if problem else '' }}" placeholder="예: 교정자 이름"></div>
     </div>
-    <label>허용 언어</label>
-    <input type="text" name="allowed_languages" value="{{ problem.allowed_languages if problem else 'python,c,cpp,java' }}" placeholder="python,c,cpp,java">
-    <p class="hint">내부 저장값은 python, c, cpp, java입니다. 화면에는 Python 3, C, C++17, Java 17로 표시됩니다.</p>
-    <label>문제 설명</label><textarea name="description" required>{{ problem.description if problem else '' }}</textarea>
+</section>
+<section id="statement" data-panel="problem" data-label="문제 지문" class="box work-form">
+<h3>문제 지문</h3>
+<label>문제 설명</label><textarea name="description" required>{{ problem.description if problem else '' }}</textarea>
     <label>입력 설명</label><textarea name="input_description" required>{{ problem.input_description if problem else '' }}</textarea>
     <label>출력 설명</label><textarea name="output_description" required>{{ problem.output_description if problem else '' }}</textarea>
 
-    <details class="sub-box question-card" open>
-        <summary>지문 미리보기</summary>
+    <div class="editor-note">
+        <h4>지문 미리보기</h4>
         <p class="hint">문제 설명/입력 설명/출력 설명의 줄바꿈과 MathJax 렌더링을 저장 전에 확인합니다.</p>
         <div class="preview-grid">
             <div><h4>문제 설명</h4><div id="description-preview" class="rich-text math-content preview-box"></div></div>
             <div><h4>입력 설명</h4><div id="input-description-preview" class="rich-text math-content preview-box"></div></div>
             <div><h4>출력 설명</h4><div id="output-description-preview" class="rich-text math-content preview-box"></div></div>
         </div>
-    </details>
+    </div>
 
-    <details class="sub-box question-card">
-        <summary>노트 작성</summary>
+    <div class="editor-note">
+        <h4>노트 작성</h4>
         <p class="hint">문제와 직접 관련은 없지만, 출제자가 풀이자에게 전하고 싶은 말을 적습니다. 여러 개를 작성하려면 줄 하나에 --- 를 넣어 구분합니다.</p>
         <label>노트</label>
         <textarea name="notes_text" placeholder="예: 재미있게 풀어보세요.
 ---
 이 문제는 수업 예제로 제작되었습니다.">{{ notes_text if notes_text is defined else '' }}</textarea>
-    </details>
+    </div>
 
-    <details class="sub-box question-card">
-        <summary>힌트 작성</summary>
+    <div class="editor-note">
+        <h4>힌트 작성</h4>
         <p class="hint">문제 풀이에 도움이 되는 힌트를 적습니다. 여러 개를 작성하려면 줄 하나에 --- 를 넣어 구분합니다.</p>
         <label>힌트</label>
         <textarea name="hints_text" placeholder="예: 입력 범위를 먼저 확인해보세요.
 ---
 정렬을 사용하면 더 쉽게 풀 수 있습니다.">{{ hints_text if hints_text is defined else '' }}</textarea>
-    </details>
-
-    <h3>예제</h3>
-    <p class="hint">예제 입력과 예제 출력은 --- 줄로 구분합니다. 같은 순서끼리 한 줄의 예제 입력/출력 쌍으로 표시됩니다.</p>
+    </div>
+</section>
+<section id="examples" data-panel="problem" data-label="입출력 예제" class="box work-form">
+<h3>입출력 예제</h3>
+<p class="hint">예제 입력과 예제 출력은 --- 줄로 구분합니다. 같은 순서끼리 한 줄의 예제 입력/출력 쌍으로 표시됩니다.</p>
     <label>예제 입력</label><textarea name="sample_inputs">{{ sample_inputs if sample_inputs is defined else '' }}</textarea>
     <label>예제 출력</label><textarea name="sample_outputs">{{ sample_outputs if sample_outputs is defined else '' }}</textarea>
-
+</section>
+<section id="judge" data-panel="problem" data-label="채점 설정" class="box work-form">
+<h3>채점 설정</h3>
+<label>허용 언어</label>
+    <input type="text" name="allowed_languages" value="{{ problem.allowed_languages if problem else 'python,c,cpp,java' }}" placeholder="python,c,cpp,java">
+    <p class="hint">내부 저장값은 python, c, cpp, java입니다. 화면에는 Python 3, C, C++17, Java 17로 표시됩니다.</p>
     <div class="grid two compact-fields">
         <div><label>기본 시간 제한(초)</label><input type="number" name="time_limit" value="{{ problem.time_limit if problem else 2 }}" min="1" max="60" required></div>
         <div><label>메모리 제한(MB)</label><input type="number" name="memory_limit" value="{{ problem.memory_limit if problem else 256 }}" min="16" max="4096" required></div>
     </div>
-    <details class="sub-box question-card">
-        <summary>언어별 시간 제한</summary>
+    <div class="editor-note">
+        <h4>언어별 시간 제한</h4>
         <p class="hint">비워두면 자동 보정됩니다. C/C++은 기본 시간, Java는 기본 시간 × 2 + 1, Python은 기본 시간 × 3 + 2로 채점합니다.</p>
         <div class="grid two compact-fields">
             <div><label>Python 3 제한(초)</label><input type="number" name="python_time_limit" value="{{ problem.python_time_limit if problem and problem.python_time_limit is not none else '' }}" min="1" max="60" placeholder="자동"></div>
@@ -112,7 +122,7 @@
             <div><label>C++17 제한(초)</label><input type="number" name="cpp_time_limit" value="{{ problem.cpp_time_limit if problem and problem.cpp_time_limit is not none else '' }}" min="1" max="60" placeholder="자동"></div>
             <div><label>Java 17 제한(초)</label><input type="number" name="java_time_limit" value="{{ problem.java_time_limit if problem and problem.java_time_limit is not none else '' }}" min="1" max="60" placeholder="자동"></div>
         </div>
-    </details>
+    </div>
     {% if not problem or can_manage_public_settings %}
     <label><input type="checkbox" name="is_public" {% if not problem or problem.is_public %}checked{% endif %}> 일반 문제 목록에 공개</label>
     {% endif %}
@@ -126,20 +136,30 @@
     <label><input type="checkbox" name="promote"> 대회 전용 문제를 일반 문제로 전환</label>
     <p class="hint">OJ 관리자가 전환하면 공개 검토 표시는 사라지고 일반 문제 목록에 공개됩니다.</p>
     {% endif %}
-    <label>테스트 입력</label>
+</section>
+<section id="test-data" data-panel="problem" data-label="테스트 데이터" class="box work-form">
+<h3>테스트 데이터</h3>
+<label>테스트 입력</label>
     <p class="hint">여러 테스트 케이스는 줄 하나에 --- 를 넣어 구분합니다. 저장 후 서버 재시작 없이 바로 채점에 반영됩니다.</p>
     <textarea name="test_inputs" required>{{ test_inputs }}</textarea>
     <label>테스트 출력</label>
     <textarea name="test_outputs" required>{{ test_outputs }}</textarea>
-    <button type="submit">{% if problem %}수정 저장{% else %}문제 추가{% endif %}</button>
+</section>
+    <div class="work-save"><span class="hint">기본 정보부터 테스트 데이터까지 함께 저장해요.</span>
+    <button type="submit">{% if problem %}수정 저장{% else %}문제 추가{% endif %}</button></div>
 </form>
 {% if problem %}
-<section id="testcases" class="box">
-    <h3>테스트케이스 개별 관리</h3>
-    <p class="hint">아래에서 테스트케이스를 개별 추가/수정/삭제할 수 있습니다. 변경 사항은 서버 재시작 없이 바로 채점에 반영됩니다.</p>
+<section id="testcases" data-panel="problem" data-label="개별 테스트" class="box work-form">
+<h3>개별 테스트</h3>
+<p class="hint">아래에서 테스트케이스를 개별 추가/수정/삭제할 수 있습니다. 변경 사항은 서버 재시작 없이 바로 채점에 반영됩니다.</p>
+    <label for="case-picker">편집할 항목</label>
+    <select id="case-picker" data-case-picker>
+        {% for tc in testcases %}<option value="{{ tc.index }}">#{{ tc.index }} 테스트케이스</option>{% endfor %}
+        <option value="add">새 테스트케이스 추가</option>
+    </select>
     {% for tc in testcases %}
-    <details class="question-card">
-        <summary>#{{ tc.index }} 테스트케이스</summary>
+    <div class="editor-note" data-case="{{ tc.index }}">
+        <h4>#{{ tc.index }} 테스트케이스</h4>
         <form action="/admin/problems/{{ problem.id }}/testcases/{{ tc.index }}/edit" method="post">
             <label>입력</label>
             <textarea name="input_text" class="short-code-textarea">{{ tc.input }}</textarea>
@@ -147,26 +167,32 @@
             <textarea name="output_text" class="short-code-textarea">{{ tc.output }}</textarea>
             <button type="submit">수정 저장</button>
         </form>
-        <form action="/admin/problems/{{ problem.id }}/testcases/{{ tc.index }}/delete" method="post" onsubmit="return confirmDanger(this, '테스트케이스를 삭제하겠습니다', '이 테스트케이스를 삭제합니다.');">
+        <form action="/admin/problems/{{ problem.id }}/testcases/{{ tc.index }}/delete" method="post">
+        <label class="verify-action">이 테스트케이스를 삭제합니다. 확인 문구 <strong>테스트케이스를 삭제하겠습니다</strong> 입력
+            <input name="confirm_text" autocomplete="off" required pattern="테스트케이스를 삭제하겠습니다">
+        </label>
             <button type="submit" class="danger-button">삭제</button>
         </form>
-    </details>
+    </div>
     {% else %}
     <p class="hint">등록된 테스트케이스가 없습니다.</p>
     {% endfor %}
-    <details class="sub-box question-card" open>
-        <summary>새 테스트케이스 추가</summary>
+    <div class="editor-note" data-case="add">
+        <h4>새 테스트케이스 추가</h4>
         <form action="/admin/problems/{{ problem.id }}/testcases/add" method="post">
             <label>입력</label><textarea name="input_text" class="short-code-textarea"></textarea>
             <label>출력</label><textarea name="output_text" class="short-code-textarea"></textarea>
             <button type="submit">테스트케이스 추가</button>
         </form>
-    </details>
+    </div>
 </section>
-<div class="box danger-box">
-    <h3>기존 제출 재채점</h3>
-    <p class="hint">문제 설명, 시간 제한, 메모리 제한, 테스트케이스를 수정한 뒤 이 문제의 기존 제출 결과를 다시 계산할 수 있습니다.</p>
-    <form action="/admin/problems/{{ problem.id }}/rejudge" method="post" onsubmit="return confirmDanger(this, '재채점하겠습니다', '선택한 언어의 기존 제출을 재채점 큐에 넣습니다. 선택하지 않으면 모든 언어를 재채점합니다.');">
+<section id="rejudge" data-panel="problem" data-label="재채점" class="box work-form danger-zone">
+<h3>재채점</h3>
+<p class="hint">문제 설명, 시간 제한, 메모리 제한, 테스트케이스를 수정한 뒤 이 문제의 기존 제출 결과를 다시 계산할 수 있습니다.</p>
+    <form action="/admin/problems/{{ problem.id }}/rejudge" method="post">
+        <label class="verify-action">선택한 언어의 기존 제출을 재채점 큐에 넣습니다. 선택하지 않으면 모든 언어를 재채점합니다. 확인 문구 <strong>재채점하겠습니다</strong> 입력
+            <input name="confirm_text" autocomplete="off" required pattern="재채점하겠습니다">
+        </label>
         <fieldset class="compact-fieldset">
             <legend>재채점 언어 선택</legend>
             <p class="hint">아무것도 선택하지 않으면 이 문제의 모든 언어 제출을 재채점합니다.</p>
@@ -176,7 +202,16 @@
         </fieldset>
         <button type="submit">이 문제 기존 제출 재채점</button>
     </form>
-</div>
+</section>
+<section id="copy" data-panel="problem" data-label="복제" class="box work-form">
+<h3>복제</h3>
+<form method="post" action="/admin/problems/{{ problem.id }}/copy">
+    <label>새 문제 번호<input type="number" name="new_problem_id" required></label>
+    <label>새 제목<input type="text" name="title" placeholder="비우면 복사본 제목 사용"></label>
+    <button type="submit">복제 생성</button>
+</form>
+</section>
 {% endif %}
+</div>
 <script src="/static/problem-preview.js"></script>
 {% endblock %}

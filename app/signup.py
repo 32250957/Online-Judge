@@ -6,15 +6,15 @@ import re
 import secrets
 import smtplib
 import ssl
-from datetime import timedelta
+from datetime import date, timedelta
 from email.message import EmailMessage
 
 from sqlalchemy import text
 
 from app.models import SignupChallenge as Challenge
 
-CONTACT = os.getenv("OJ_SUPPORT_EMAIL", "kyw060423@gmail.com")
-VERSION = "2026-12-21.1"
+CONTACT = os.getenv("OJ_SUPPORT_EMAIL", "noreplygoj@gmail.com")
+VERSION = "2026-12-21.2"
 POLICIES = {"/terms": "이용약관", "/privacy": "개인정보 처리방침", "/rules": "이용 규칙"}
 KEY = (os.getenv("SESSION_SECRET_KEY") or secrets.token_hex(32)).encode()
 LIMIT = 5
@@ -22,6 +22,26 @@ LIMIT = 5
 
 class DeliveryError(Exception):
     pass
+
+
+def age_cutoff(today):
+    """Last eligible date of birth, using the Korean calendar day."""
+    try:
+        return today.replace(year=today.year - 14)
+    except ValueError:  # A leap day in the current year.
+        return date(today.year - 14, 2, 28)
+
+
+def check_birth_date(value, today):
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        return "invalid"
+    try:
+        birth = date.fromisoformat(value)
+    except ValueError:
+        return "invalid"
+    if birth < date(1900, 1, 1) or birth > today:
+        return "invalid"
+    return "guardian" if birth > age_cutoff(today) else "eligible"
 
 
 def address(value):
@@ -107,16 +127,19 @@ def issue(db, email, source, purpose, now, reviewer=None):
 요청 번호 {code}
 
 신분증, 주민등록번호, 비밀번호나 아동의 실명은 보내지 마세요. 운영팀 확인 후 이 주소로 가입 코드를 보냅니다."""
-    elif purpose == "guardian":
+    elif purpose == "guardian" and reviewer:
         code = secrets.token_hex(12)
         expiry = timedelta(hours=24)
         subject = "법정대리인 동의 확인 및 가입 코드"
         body = f"운영팀이 회신을 확인했습니다. 아동과 함께 {site}/register?kind=guardian 에서 가입을 완료해 주세요.\n가입 코드 {code}\n24시간 동안 한 번만 사용할 수 있습니다."
-    else:
+    elif purpose == "normal":
         code = f"{secrets.randbelow(100000000):08d}"
         expiry = timedelta(minutes=10)
         subject = "회원가입 인증번호"
         body = f"인증번호 {code}\n10분 동안 한 번만 사용할 수 있습니다. 누구에게도 번호를 알려 주지 마세요."
+
+    else:
+        raise ValueError("Unexpected signup purpose")
 
     db.query(Challenge).filter_by(recipient=recipient, purpose=purpose).update(
         {Challenge.digest: None}, synchronize_session=False)
@@ -144,7 +167,7 @@ def consume(db, email, purpose, code, now):
     row = db.query(Challenge).filter_by(recipient=recipient, purpose=purpose, policy_version=VERSION).filter(
         Challenge.digest.isnot(None), Challenge.expires_at > now
     ).order_by(Challenge.id.desc()).with_for_update().first()
-    if not row:
+    if not row or (purpose == "guardian" and not row.checked_by):
         return None
     if not hmac.compare_digest(row.digest, tag(purpose, recipient, str(row.id), code.strip())):
         row.attempts += 1

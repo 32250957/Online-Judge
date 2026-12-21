@@ -5,7 +5,8 @@
 {% if message %}<div class="success-box">{{ message }}</div>{% endif %}
 {% if error %}<div class="error-box">{{ error }}</div>{% endif %}
 
-<section class="box">
+<nav class="work-tabs" data-workspace="backups" aria-label="작업 선택"></nav>
+<section class="box" data-panel="backups" id="save" data-label="백업 만들기" data-initial>
     <h3>즉시 백업</h3>
     <p class="hint">현재 DB 주요 테이블과 <code>problems/</code>, <code>uploads/</code> 파일을 ZIP으로 묶습니다.</p>
     <a class="button" href="/admin/backups/download">백업 ZIP 바로 다운로드</a>
@@ -15,7 +16,7 @@
     <a class="button" href="/admin/diagnostics">시스템 점검으로 이동</a>
 </section>
 
-<section class="box">
+<section class="box" data-panel="backups" id="saved" data-label="저장 목록">
     <h3>저장된 백업</h3>
     {% if backups %}
     <table class="backup-count-table">
@@ -38,7 +39,7 @@
     {% endif %}
 </section>
 
-<section class="box danger-zone">
+<section class="box danger-zone" data-panel="backups" id="restore" data-label="복구">
     <h3>백업 복구</h3>
     <p class="error-box">주의: 복구를 실행하면 현재 DB와 problems/uploads 파일이 백업 시점으로 교체됩니다.</p>
     <p class="hint">복구 직전 현재 상태는 <code>backups/</code> 폴더에 안전 백업으로 자동 저장됩니다.</p>
@@ -57,7 +58,7 @@
     </form>
 </section>
 
-<section class="box">
+<section class="box" data-panel="backups" id="summary" data-label="백업 범위">
     <h3>백업 대상 요약</h3>
     <table class="backup-count-table">
         <thead><tr><th>항목</th><th>개수</th></tr></thead>
@@ -73,7 +74,7 @@
     </table>
 </section>
 
-<section class="box">
+<section class="box" data-panel="backups" id="guide" data-label="운영 안내">
     <h3>권장 운영 절차</h3>
     <ol>
         <li>패치 적용 전 백업 ZIP을 다운로드하고, 서버에도 한 번 저장합니다.</li>

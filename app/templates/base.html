@@ -16,7 +16,7 @@
     {% if request.url.path.startswith("/groups") %}<link rel="stylesheet" href="/static/groups.css?v=1">{% endif %}
     <link rel="stylesheet" href="/static/site-appearance.css?v=1">
     <link rel="stylesheet" href="/static/community.css?v=1">
-    {% if request.url.path.startswith('/admin') %}<link rel="stylesheet" href="/static/goj-admin.css?v=1">{% endif %}
+    {% if request.url.path.startswith('/admin') %}<link rel="stylesheet" href="/static/goj-admin.css?v=2"><script defer src="/static/admin-workspace.js?v=1"></script>{% endif %}
     <script>
         window.MathJax = {
             tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']] },
@@ -121,7 +121,7 @@
     <a href="/boards/request">문의 및 요청</a>
 </footer>
 {% endif %}
-<script src="/static/goj.js?v=5" data-account="{{ user.id if user else 'guest' }}" {% if appearance_preview %}data-preview{% endif %}></script>
+<script src="/static/goj.js?v=6" data-account="{{ user.id if user else 'guest' }}" {% if appearance_preview %}data-preview{% endif %}></script>
 <script src="/static/admin-danger-confirm.js"></script>
 <script src="/static/interactive-theme.js?v=goj3"></script>
 <script id="site-appearance-config" type="application/json">{{ dict(site_appearance, preview=appearance_preview)|tojson }}</script>
