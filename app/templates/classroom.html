@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block content %}
+{% set root = '/groups/' ~ group.id %}
+{% macro url(uid=student, n=1, sid=0) -%}
+?practice={{ practice }}&amp;student={{ uid }}&amp;problem={{ problem }}&amp;verdict={{ verdict|urlencode }}&amp;page={{ n }}{% if sid %}&amp;submission={{ sid }}#review{% else %}#attempts{% endif %}
+{%- endmacro %}
+<div class="g-space classroom">
+    <div class="g-line">
+        <div><a class="more" href="{{ root }}/admin?tab=practice">← {{ group.name }} 관리</a>
+            <h1>학생별 제출 기록</h1></div>
+        {% if practice %}<a class="btn" href="{{ root }}/practices/{{ practice }}">과제 보드</a>{% endif %}
+    </div>
+    <section class="card">
+        <form class="class-filters">
+            <label>과제<select name="practice">
+                <option value="0">전체 과제</option>
+                {% for p in practices %}<option value="{{ p.id }}" {% if practice == p.id %}selected{% endif %}>{{ p.title }}</option>{% endfor %}
+            </select></label>
+            <label>학생<select name="student">
+                <option value="0">모든 회원</option>
+                {% for u in members %}<option value="{{ u.id }}" {% if student == u.id %}selected{% endif %}>{{ u.username }} {{ u.full_name or '' }}</option>{% endfor %}
+            </select></label>
+            <label>문제<select name="problem">
+                <option value="0">모든 문제</option>
+                {% for pid,title in problems.items() %}<option value="{{ pid }}" {% if problem == pid %}selected{% endif %}>{{ pid }} · {{ title }}</option>{% endfor %}
+            </select></label>
+            <label>제출 상태<select name="verdict">
+                <option value="">전체 상태</option>
+                <option value="unreviewed" {% if verdict == 'unreviewed' %}selected{% endif %}>피드백 전</option>
+                {% for key in ['AC','WA','CE','RE','TLE','MLE','SE','WAITING','JUDGING'] %}<option value="{{ key }}" {% if verdict == key %}selected{% endif %}>{{ result_label(key) }}</option>{% endfor %}
+            </select></label>
+            <div class="g-flex"><button class="btn primary">조회</button><a href="{{ root }}/classroom">초기화</a></div>
+        </form>
+        <p class="g-meta">이 분반 과제로 제출한 기록만 표시해요. 개인 연습과 대회 제출은 포함하지 않아요.</p>
+    </section>
+    <section class="card">
+        <div class="g-line"><h2>학습 현황</h2>{% if student %}<a class="more" href="{{ url(0) }}">전체 회원 보기</a>{% endif %}</div>
+        <p class="g-meta">같은 과제의 한 문제에서 두 번 이상 오답이나 오류가 나고 아직 해결하지 못하면 ‘도움 필요’로 표시해요.</p>
+        <div class="g-scroll roster-window"><table>
+            <thead><tr><th>회원</th><th>해결</th><th>제출</th><th>학습 상태</th><th>마지막 제출</th><th>기록</th></tr></thead>
+            <tbody>
+            {% for u in members if not student or student == u.id %}
+                {% set s = stats[u.id] %}
+                <tr><td>{{ u.username }} {{ u.full_name or '' }}</td><td>{{ s.solved }} / {{ total }}</td><td>{{ s.count }}회</td>
+                    <td>{% if not total %}과제 없음{% elif s.stuck %}<span class="pill violet">도움 필요 · {{ s.stuck }}문제</span>{% elif not s.count %}미제출{% elif s.solved == total %}<span class="pill AC">완료</span>{% else %}진행 중{% endif %}</td>
+                    <td>{{ s.last|kst_time if s.last else '—' }}</td>
+                    <td><a class="more" href="{{ url(u.id) }}">제출 보기 →</a></td></tr>
+            {% else %}<tr><td colspan="6">표시할 회원이 없습니다.</td></tr>{% endfor %}
+            </tbody>
+        </table></div>
+    </section>
+    <section class="card" id="attempts">
+        <div class="g-line"><h2>제출 내역</h2><small>최근 제출 순 · {{ page }}쪽</small></div>
+        {% if request.query_params.get('sent') %}<p role="status" class="answer-label">학생의 메시지함에 피드백을 보냈어요.</p>{% endif %}
+        <div class="g-scroll"><table>
+            <thead><tr><th>제출</th><th>학생</th><th>과제 · 문제</th><th>언어</th><th>결과</th><th>제출 시각</th><th>피드백</th></tr></thead>
+            <tbody>
+            {% for s, reviewed in rows %}
+                <tr><td><a class="more" href="{{ url(student,page,s.id) }}">#{{ s.id }}</a></td>
+                    <td>{{ s.user.username }}</td>
+                    <td><small>{{ s.practice.title }}</small><br>{{ s.problem_id }} · {{ s.problem.title }}</td>
+                    <td>{{ language_label(s.language) }}</td><td><span class="pill {{ s.result }}">{{ result_label(s.result) }}</span></td>
+                    <td>{{ s.created_at|kst_time }}</td>
+                    <td><a class="btn g-small" href="{{ url(student,page,s.id) }}">{{ '전달 완료' if reviewed else '확인하기' }} →</a></td></tr>
+            {% else %}<tr><td colspan="7" class="g-empty">조건에 맞는 제출이 없습니다.</td></tr>{% endfor %}
+            </tbody>
+        </table></div>
+        <div class="g-flex">{% if page > 1 %}<a class="more" href="{{ url(student,page-1) }}">← 이전</a>{% endif %}
+            {% if has_next %}<a class="more" href="{{ url(student,page+1) }}">다음 →</a>{% endif %}</div>
+    </section>
+    {% if selected %}
+    <section class="card g-space" id="review">
+        <div class="g-line"><h2>{{ selected.user.username }} · 제출 #{{ selected.id }}</h2><a class="more" href="{{ url(student,page) }}">목록으로 ↑</a></div>
+        <div class="g-line">
+            <strong>{{ selected.practice.title }} · {{ selected.problem_id }} {{ selected.problem.title }}</strong>
+            <small>{{ language_label(selected.language) }} · {{ result_label(selected.result) }} · {{ selected.runtime_ms }} ms · {{ '{:,}'.format(selected.memory_kb) }} KB</small>
+        </div>
+        {% if snippet %}<div class="goj-md">{{ snippet|safe }}</div>
+        {% else %}<p>이 문제는 관리자가 코드 열람을 제한했습니다.</p>{% endif %}
+        {% if selected.user_id != user.id %}
+        <form action="{{ root }}/practices/{{ selected.practice_id }}/feedback" method="post">
+            <input type="hidden" name="submission_id" value="{{ selected.id }}">
+            <input type="hidden" name="student" value="{{ selected.user_id }}">
+            <label for="feedback-body">{{ selected.user.username }}님에게만 보낼 피드백</label>
+            <textarea data-write id="feedback-body" name="content" maxlength="32000" required placeholder="잘한 점과 다시 살펴볼 줄, 다음에 시도할 방법을 알려 주세요."></textarea>
+            <button class="btn primary">제출과 함께 피드백 보내기</button>
+        </form>
+        {% endif %}
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

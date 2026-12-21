@@ -1,7 +1,7 @@
 main .writer { min-width:0; max-width:100%; width:100%; margin:8px 0 16px; overflow:hidden; background:var(--bg); border:1px solid var(--rule); border-radius:12px; color:var(--ink); font:400 .9rem/1.6 system-ui,sans-serif; text-align:left }
 main .writer:focus-within { border-color:var(--violet) }
 main .writer .write-actions { display:flex; align-items:center; flex-wrap:wrap; padding:6px; gap:3px; background:var(--side); border-bottom:1px solid var(--rule) }
-main .writer .write-actions :is(button,select) { display:inline-flex; width:auto; flex:none; min-width:32px; min-height:32px; height:auto; margin:0; padding:5px 8px; justify-content:center; border:0; border-radius:7px; background:transparent; color:var(--secondary); font:600 .81rem/1.4 system-ui,sans-serif; box-shadow:none; transform:none }
+main .writer .write-actions :is(button,select) { display:inline-flex; width:auto; flex:none; min-width:32px; min-height:32px; height:32px; align-items:center; box-sizing:border-box; margin:0; padding:5px 8px; justify-content:center; border:0; border-radius:7px; background:transparent; color:var(--secondary); font:600 .81rem/1.4 system-ui,sans-serif; box-shadow:none; transform:none }
 main .writer .write-actions :is(button:hover,select:hover,[aria-pressed=true]) { background:var(--on); color:var(--lime) }
 main .writer .write-actions select { max-width:112px; background-color:var(--side) }
 main .writer .write-actions button:first-child { color:var(--violet) }

@@ -74,7 +74,8 @@
     </section>
 
     <section class="card">
-        <h3>{{ work }} 보드</h3>
+        <div class="g-line"><h3>{{ work }} 보드</h3>
+        {% if can_feedback %}<a class="btn" href="/groups/{{ group.id }}/classroom?practice={{ practice.id }}">학생별 제출 기록</a>{% endif %}</div>
         <div class="g-scroll"><table>
             <thead>
                 <tr><th>회원</th><th>맞은 개수</th>{% for item in items %}<th>{{ item.problem_id }}</th>{% endfor %}</tr>
@@ -82,7 +83,8 @@
             <tbody>
             {% for row in board %}
                 <tr>
-                    <td>{{ display_username(row.user) }}</td>
+                    <td>{{ display_username(row.user) }}
+                    {% if can_feedback and not row.user.is_deleted %}<a class="more" href="/groups/{{ group.id }}/classroom?practice={{ practice.id }}&amp;student={{ row.user.id }}#attempts">제출 기록</a>{% endif %}</td>
                     <td>{{ row.solved_count }}</td>
                     {% for cell in row.cells %}<td>{% if cell.solved %}AC / {{ cell.attempts }}회{% elif cell.attempts > 0 %}시도 {{ cell.attempts }}회{% else %}-{% endif %}</td>{% endfor %}
                 </tr>

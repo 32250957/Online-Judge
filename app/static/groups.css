@@ -89,7 +89,7 @@
 .g-space form:not(.g-search) :is(label,h4),.g-space :is(form,.g-editor) .hint { display:block; margin:12px 0 6px }
 .g-space form .hint,.g-space .g-editor .hint { color:var(--muted); font-size:.88rem; line-height:1.6 }
 .g-space form :is(button,input[type=file]) { margin:0 }
-.g-space form:not(.g-flex) :is(textarea,input,select)+button,.g-space form>label+button,.g-space form>.hint+button { margin-top:12px }
+.g-space form:not(.g-flex) :is(textarea,input,select)+button:not(.write-actions button),.g-space form>label+button,.g-space form>.hint+button { margin-top:12px }
 .g-space form.inline-form { display:block; margin:14px 0 }
 .g-space form:not(.g-search) .g-flex button,.g-space form:not(.g-search) .g-bulk label { margin:0 }
 .g-space form textarea { display:block; min-height:115px; resize:vertical }
@@ -154,4 +154,29 @@
     .g-roster td:nth-child(6) { grid-column:2/-1 }
     .g-roster td:nth-child(6)::before { content:"가입일 " }
     .g-space .g-flex>input[type=search] { flex-basis:100% }
+}
+
+.classroom .class-filters { display:grid; gap:12px; align-items:end; grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr)) }
+.classroom .class-filters label { min-width:0; color:var(--secondary) }
+.classroom .class-filters select { display:block; width:100%; margin:6px 0 0 }
+.classroom .roster-window { max-height:330px }
+.classroom .roster-window th { position:sticky; top:0; background:var(--card) }
+.classroom td { white-space:nowrap }
+.classroom :is(#review,#attempts) { scroll-margin-top:100px }
+.classroom .goj-md { min-width:0 }
+.classroom .snippet pre { max-height:55vh }
+.classroom th { white-space:nowrap }
+@media (max-width:760px) {
+    .classroom .g-scroll :is(table,tbody) { display:block; min-width:0; width:100% }
+    .classroom .g-scroll thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden }
+    .classroom .g-scroll tr { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:7px; border-top:1px solid var(--rule); padding:15px 0 }
+    .classroom .g-scroll td { padding:0; border:none; height:auto; white-space:normal; overflow-wrap:anywhere; text-align:left; font-size:.86rem }
+    .classroom .g-scroll td[colspan] { grid-column:1/-1 }
+    .classroom .roster-window td:nth-child(2)::before { content:'해결 ' }
+    .classroom .roster-window td:nth-child(3)::before { content:'제출 ' }
+    .classroom .roster-window td:nth-child(5),.classroom #attempts td:nth-child(6) { font-size:.78rem; color:var(--muted) }
+    .classroom .roster-window td:nth-child(even),.classroom #attempts td:is(:nth-child(2),:nth-child(5),:nth-child(7)) { text-align:right }
+    .classroom #attempts td:nth-child(3) { grid-column:1/-1 }
+    .classroom #attempts td:nth-child(3) br { display:none }
+    .classroom #attempts td:nth-child(3) small { display:block }
 }

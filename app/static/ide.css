@@ -1,0 +1,44 @@
+#code-form { display:grid; gap:16px; grid-template-columns:minmax(0,1fr); margin-top:16px }
+#code-form [hidden] { display:none!important }
+#code-form :is(h4,label) { margin:0 }
+.ide-line,.ide-options { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:10px }
+.ide-options { justify-content:start; gap:14px }
+.ide-options label { flex:1 1 210px; max-width:340px }
+.ide-options select { display:block; margin:6px 0 0; width:100% }
+.ide-frame,#try-code { border:1px solid var(--rule); border-radius:12px; overflow:hidden; background:var(--side) }
+.ide-frame .ide-line { padding:9px 14px; min-height:44px }
+#file-label { color:var(--violet); font:600 .9rem monospace }
+#code-form #starter { font-size:.86rem; border:0; padding:0 6px; background:none; min-height:26px; color:var(--lime); box-shadow:none }
+#source { margin:0; min-height:300px }
+#code-form .CodeMirror { background:var(--bg); color:var(--ink); font:15px/1.65 Consolas,"Liberation Mono",monospace; letter-spacing:0; height:clamp(315px,44vh,610px); border-block:1px solid var(--rule); word-break:normal; text-align:left }
+#code-form .CodeMirror pre { font:inherit; margin:0; color:inherit; background:none; border:none; border-radius:0; padding:0 10px; overflow:visible; white-space:pre; min-height:0; max-height:none; max-width:none; word-wrap:normal }
+#code-form .CodeMirror textarea { min-height:0; padding:0; border:none; margin:0; resize:none; max-width:none }
+.cm-s-goj .CodeMirror-gutters { background:var(--side); border-color:var(--rule) }
+.cm-s-goj .CodeMirror-linenumber { color:var(--muted); padding:0 10px }
+.cm-s-goj .CodeMirror-activeline-background { background:var(--on) }
+.cm-s-goj .CodeMirror-cursor { border-left:2px solid var(--lime) }
+.cm-s-goj .CodeMirror-selected,.cm-s-goj.CodeMirror-focused .CodeMirror-selected { background:color-mix(in srgb,var(--violet) 35%,transparent) }
+.cm-s-goj .cm-comment { color:var(--muted); font-style:italic }
+.cm-s-goj :is(.cm-keyword,.cm-type,.cm-operator,.cm-meta) { color:var(--violet) }
+.cm-s-goj :is(.cm-atom,.cm-number) { color:var(--amber) }
+.cm-s-goj :is(.cm-string,.cm-string-2,.cm-def) { color:var(--green) }
+.cm-s-goj :is(.cm-builtin,.cm-variable-2,.cm-property),#run-state.success { color:var(--lime) }
+.cm-s-goj .cm-error,#run-state.failure,#code-warning,#code-form #stderr { color:var(--red) }
+#try-code { padding:16px; display:grid; gap:14px; grid-template-columns:minmax(0,1fr) }
+#try-code #sample { width:auto; height:36px }
+#try-code .io-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:start }
+#try-code .io-grid :is(label,b) { line-height:1.6; font-size:.92rem; font-weight:600 }
+#try-code :is(textarea,pre) { margin:7px 0 0; white-space:pre; line-height:1.55; overflow:auto; background:var(--bg); max-height:320px; min-height:130px; width:100%; font-size:.91rem }
+#try-code :is(#stderr,#expected pre) { min-height:0 }
+#try-code #expected { margin-top:10px }
+#next-step { color:var(--violet); font-size:.9rem; margin:10px 0; line-height:1.65 }
+#run-state { font-weight:600; font-size:.87rem; color:var(--violet) }
+#code-form #run { color:var(--violet); background:var(--on); border:1px solid var(--violet) }
+#code-form #run:hover { background:var(--violet); color:var(--bg) }
+#run:disabled { opacity:.6; cursor:wait }
+@media(max-width:700px) {
+    #try-code .io-grid { grid-template-columns:minmax(0,1fr) }
+    #code-form #code-info small:first-child { display:none }
+    #try-code { padding:12px }
+    #code-form :is(#run,button[type=submit]) { width:100% }
+}

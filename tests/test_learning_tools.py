@@ -167,3 +167,49 @@ def test_managed_accounts_do_not_use_self_recovery(student, db, update):
     for key, value in update.items():
         setattr(user, key, value)
     assert not signup.verified_account(user)
+
+
+def test_run_is_private_and_ungraded(student, db, app_main):
+    from app.models import CodeRun, JudgeJob
+    from datetime import timedelta
+    path = '/api/code-runs'
+    data = dict(problem_id=1000, language='python', code='print(input())', stdin='private example')
+    assert 'codemirror.js' in student.get('/problems/1000').text
+    with TestClient(app_main.app) as other:
+        assert other.post(path, data=data).status_code == 403
+        login(other, 'peer')
+        for changed, status in [({'problem_id': 1001}, 403), ({'language':'ruby'}, 400),
+                                ({'stdin':'x'*16385}, 400), ({'code':' '}, 400),
+                                ({'practice_id': 9, 'contest_id': 2}, 400)]:
+            assert student.post(path, data={**data, **changed}).status_code == status
+        resp = student.post(path, data=data)
+        assert resp.status_code == 202
+        url = path + '/' + resp.json()['run_id']
+        assert student.post(path, data=data).status_code == 429
+        assert other.get(url).status_code == 404
+        result = student.get(url)
+        assert result.json()['status'] == 'QUEUED' and 'private example' not in result.text
+        assert result.headers['cache-control'] == 'no-store'
+        assert not db.query(Submission).count() and not db.query(JudgeJob).count()
+        with zipfile.ZipFile(io.BytesIO(app_main.build_backup_zip(db))) as archive:
+            assert 'db/code_runs.json' not in archive.namelist()
+        db.query(CodeRun).update({'expires': app_main.utc_now() - timedelta(seconds=1)})
+        db.commit()
+        assert student.get(url).status_code == 404
+        assert student.post(path, data=data).status_code == 202
+
+
+def test_scratch_run_respects_ban_and_exam(student, db, app_main):
+    from app.models import Contest, ContestProblem
+    from datetime import timedelta
+    now = app_main.now()
+    db.add(Contest(id=1, title='Exam', description='', is_exam_mode=True, start_time=now-timedelta(minutes=5),
+                   end_time=now+timedelta(minutes=5)))
+    db.flush()
+    db.add(ContestProblem(problem_id=1000, contest_id=1, label='A', order_index=0))
+    db.commit()
+    data = dict(problem_id=1000, language='python', code='print(1)')
+    assert student.post('/api/code-runs', data={**data, 'contest_id':1}).status_code == 403
+    db.get(User, 1).submit_banned_until = now + timedelta(hours=1)
+    db.commit()
+    assert student.post('/api/code-runs', data=data).status_code == 403

@@ -166,3 +166,46 @@ def test_only_approved_class_managers_can_give_individual_feedback(classroom, db
     assert classroom.post(url, data=data).status_code == 403
     assert "Use two loops" in classroom.get("/messages").text
     assert db.query(Message).filter_by(message_type="feedback").one().user_id == 2
+
+
+def test_assignment_review_and_linked_feedback(classroom, db):
+    from app.models import Message
+    client = classroom
+    db.get(Submission, 2).code = '<script>teacher_private</script>'
+    db.add(Submission(user_id=2, practice_id=1, problem_id=3, language='python',
+                      result='RE', code='second', judge_status='DONE'))
+    db.add(Submission(user_id=2, practice_id=3, problem_id=3, language='python', code='foreign'))
+    db.add(Submission(user_id=2, practice_id=1, contest_id=1, problem_id=3, language='python', code='exam'))
+    db.commit()
+    path = '/groups/1/classroom'
+    assert client.get(path).status_code == 401
+    csrf = login(client, 'teacher')
+    assert client.get('/groups/2/classroom').status_code == 403
+    listing = client.get(path + '?practice=1&student=2').text
+    assert '도움 필요 · 1문제' in listing and 'teacher_private' not in listing
+    assert 'submission=2#review' in listing and 'submission=3#review' not in listing
+    for sid in (5, 7, 8):
+        assert client.get(path + f'?submission={sid}').status_code == 404
+    review = client.get(path + '?submission=2')
+    assert 'teacher_private' in review.text and '<script>teacher_private' not in review.text
+    assert 'no-store' in review.headers['cache-control']
+    data = dict(csrf_token=csrf, student=2, submission_id=2, content='Check the boundary')
+    send = '/groups/1/practices/1/feedback'
+    for changed in [dict(student=3), dict(submission_id=3), dict(submission_id=5), dict(submission_id=7)]:
+        assert client.post(send, data={**data, **changed}).status_code == 404
+    assert '피드백을 보냈어요' in client.post(send, data=data).text
+    assert 'submission=2#review' not in client.get(path + '?verdict=unreviewed').text
+    msg = db.query(Message).filter_by(message_type='feedback').one()
+    assert (msg.user_id, msg.related_submission_id, msg.related_group_id) == (2, 2, 1)
+    db.get(Problem, 3).force_private_submission = True
+    db.commit()
+    assert 'teacher_private' not in client.get(path + '?submission=2').text
+    db.query(GroupMember).filter_by(user_id=2, group_id=1).delete()
+    db.commit()
+    assert client.get(path + '?submission=2').status_code == 404
+
+
+def test_student_cannot_open_class_review(classroom):
+    login(classroom, 'student')
+    assert classroom.get('/groups/1/classroom?submission=4').status_code == 403
+    assert 'classroom?' not in classroom.get('/groups/1/practices/1').text

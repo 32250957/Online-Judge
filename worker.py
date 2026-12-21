@@ -9,7 +9,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from app.judge import judge_cases
+from app.judge import judge_cases, run_custom
 
 LOG = logging.getLogger("oj-worker")
 STOP = threading.Event()
@@ -40,7 +40,8 @@ class Client:
         try:
             conn.request("POST", "/v1/" + endpoint,
                          json.dumps(dict(worker=self.name, **data), ensure_ascii=False).encode(),
-                         {"Content-Type": "application/json", "Authorization": "Bearer " + self.token})
+                         {"Content-Type": "application/json", "Authorization": "Bearer " + self.token,
+                          "X-OJ-Code-Run": "1"})
             response = conn.getresponse()
             if response.status == 409:
                 raise Obsolete
@@ -69,6 +70,24 @@ def judge_one(client, kinds):
     job = client.post("claim", kinds=kinds)
     if job is None:
         return False
+    if "run_id" in job:
+        identity = dict(run_id=job.pop("run_id"), lease=job.pop("lease"))
+        try:
+            verdict, out, err, ms, kb = run_custom(**job)
+        except Exception:
+            LOG.exception("Scratch execution failed")
+            verdict, out, err, ms, kb = "SE", "", "실행 워커 오류", 0, 0
+        for attempt in range(3):
+            try:
+                client.post("run-result", **identity, result=verdict, stdout=out[:12000], stderr=err[:4000],
+                            runtime_ms=ms, memory_kb=kb, truncated=len(out) > 12000 or len(err) > 4000)
+                return True
+            except Obsolete:
+                return True
+            except NETWORK_ERRORS:
+                if attempt == 2:
+                    raise
+                time.sleep(2 ** attempt)
     identity = dict(job_id=job.pop("job_id"), lease=job.pop("lease"))
     finished, obsolete = threading.Event(), threading.Event()
     thread = threading.Thread(target=renew, args=(client, identity, finished, obsolete), daemon=True)

@@ -114,33 +114,71 @@
         {% elif practice and ((practice.start_time and now < practice.start_time) or (practice.end_time and now > practice.end_time)) %}
             <div class="error-box">현재 제출할 수 없는 연습 상태입니다.</div>
         {% else %}
-            <form action="/submit" method="post">
+            <link rel="stylesheet" href="/static/codemirror.css">
+            <link rel="stylesheet" href="/static/ide.css">
+            <script defer src="/static/codemirror.js"></script>
+            <script defer src="/static/ide.js"></script>
+            <form action="/submit" method="post" id="code-form">
                 <input type="hidden" name="problem_id" value="{{ problem.id }}">
                 {% if contest %}<input type="hidden" name="contest_id" value="{{ contest.id }}">{% endif %}
                 {% if practice %}<input type="hidden" name="practice_id" value="{{ practice.id }}">{% endif %}
-                <label>언어</label>
+                <div class="ide-options">
+                <label>언어
                 <select name="language">
                     {% for lang in language_options %}
                     <option value="{{ lang.value }}">{{ lang.label }}</option>
                     {% endfor %}
-                </select>
+                </select></label>
                 {% if not contest %}
-                <label>제출 코드 공개 설정</label>
+                <label>제출 코드 공개 설정
                 <select name="visibility">
                     <option value="private" selected>비공개</option>
                     <option value="public">공개</option>
                     <option value="accepted_only">맞았을 때만 공개</option>
-                </select>
+                </select></label></div>
                 {% if problem.force_private_submission %}
                 <p class="hint">이 문제는 관리자가 제출 코드 강제 비공개를 켰기 때문에 공개 설정과 관계없이 타인이 코드를 볼 수 없습니다.</p>
+                {% elif practice and group.is_school_group and group.school_group_request_status == "approved" %}
+                <p class="hint">분반 담당자는 과제 피드백을 위해 비공개로 제출한 코드도 볼 수 있습니다.</p>
                 {% endif %}
                 {% else %}
+                </div>
                 <input type="hidden" name="visibility" value="private">
                 <p class="hint">대회 제출 코드는 제출자 본인과 관리자만 볼 수 있습니다.</p>
                 {% endif %}
-                <label>코드</label>
-                <textarea name="code" required>print("Hello")</textarea>
-                <button type="submit">제출</button>
+                <div class="ide-frame">
+                    <div class="ide-line"><label for="source" id="file-label">소스 코드</label>
+                        <button type="button" id="starter" hidden>기본 코드 넣기</button>
+                    </div>
+                    <textarea id="source" name="code" required spellcheck="false" autocomplete="off" rows="15"></textarea>
+                    <div class="ide-line" id="code-info" hidden>
+                        <small>Tab 들여쓰기 · Ctrl + / 주석 · Esc 후 Tab으로 이동</small>
+                        <small id="cursor"></small>
+                    </div>
+                </div>
+                {% if not (contest and contest.is_exam_mode) %}
+                <section id="try-code" hidden>
+                    <div class="ide-line">
+                        <h4>실행 테스트</h4>
+                        <select id="sample" aria-label="테스트 입력 선택"><option value="">직접 입력</option></select>
+                    </div>
+                    <small>공개 예제나 직접 입력한 값으로 실행해요. 문제별 제한을 적용하며 최대 5초, 512 MB, 입력 16 KiB까지 지원해요.</small>
+                    <div class="io-grid">
+                        <label>표준 입력<textarea id="stdin" spellcheck="false" placeholder="프로그램에 전달할 값을 입력하세요"></textarea></label>
+                        <div><div class="ide-line"><b>실행 결과</b><span id="run-state" role="status"></span></div>
+                            <pre id="stdout">코드를 실행하면 출력이 여기에 표시됩니다.</pre>
+                            <pre id="stderr" hidden></pre>
+                            <p id="next-step" hidden></p>
+                            <div id="expected" hidden><small>예제 출력</small><pre></pre></div>
+                        </div>
+                    </div>
+                    <div class="ide-line"><small id="metrics">연습 실행은 제출 기록과 점수에 포함되지 않습니다.</small>
+                        <button type="button" class="btn" id="run">▷ 코드 실행</button>
+                    </div>
+                </section>
+                {% endif %}
+                <div class="ide-line"><small id="code-warning" role="alert"></small>
+                    <button type="submit" class="btn primary">제출</button></div>
             </form>
         {% endif %}
     {% else %}

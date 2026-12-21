@@ -482,3 +482,26 @@ class ProfileAsset(Base):
     is_default = Column(Boolean, nullable=False, default=False)
     is_active = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime(timezone=False), server_default=func.now())
+
+
+class CodeRun(Base):
+    """One temporary, ungraded execution per account. Never exported."""
+    __tablename__ = "code_runs"
+
+    user_id = Column(Integer, ForeignKey("users.id"), primary_key=True, autoincrement=False)
+    run_id = Column(String(32), unique=True, nullable=False)
+    status = Column(String(12), nullable=False)
+    created_at = Column(DateTime, nullable=False)
+    expires = Column(DateTime, nullable=False, index=True)
+    code = Column(Text, nullable=False)
+    stdin = Column(Text, nullable=False)
+    language = Column(String(16), nullable=False)
+    time_limit = Column(Integer, nullable=False)
+    memory_limit = Column(Integer, nullable=False)
+    worker = Column(String(64))
+    lease = Column(String(64))
+    stdout = Column(Text)
+    stderr = Column(Text)
+    runtime_ms = Column(Integer)
+    memory_kb = Column(Integer)
+    truncated = Column(Boolean)
