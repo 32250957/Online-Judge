@@ -87,7 +87,7 @@ def _write_snapshot(root, folder, automatic):
 
     dump = folder / "database.dump"
     with dump.open("xb") as f:
-        subprocess.run(["pg_dump", "-Fc", "-d", "ojdb"], stdout=f, check=True)
+        subprocess.run(["pg_dump", "--exclude-table-data=public.code_runs", "-Fc", "-d", "ojdb"], stdout=f, check=True)
     require(dump.stat().st_size, "Empty database dump")
     subprocess.run(["pg_restore", "--file=/dev/null", dump], check=True)
     files = copy_checked(root, folder, DATA, before)

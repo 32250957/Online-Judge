@@ -32,8 +32,8 @@ from app.schema import ensure_postgresql_schema, repair_serial_sequences
 from app.time_utils import local_to_utc, utc_naive
 from app.models import User, AlgorithmTag, Problem, ProblemExample, ProblemNote, ProblemHint, Submission, Contest, ContestProblem, ContestQuestion, Group, GroupMember, Message, GroupJoinRequest, GroupProblemSet, GroupContest, GroupPractice, GroupProblemSetProblem, GroupPracticeProblem, JudgeJob, JudgeLog, AuditLog, ContestEditorial, BoardPost, BoardComment, ProfileAsset
 from app.security import hash_password, password_hash_needs_upgrade, verify_password
-from app.models import SiteAppearance, SignupChallenge, StudyEntry
-from app import signup, authoring
+from app.models import CodeRun, SiteAppearance, SignupChallenge, StudyEntry
+from app import signup, authoring, trials, classroom
 from tools.oj_ops import latest_automatic
 from sqlalchemy.exc import IntegrityError
 from app.site_appearance import (
@@ -813,6 +813,7 @@ templates_pending_globals = []
 def delete_user_account(db: Session, target: User) -> None:
     # 소프트 탈퇴 처리: 제출/게시글/댓글은 유지하고, 아이디만 회수 가능하게 변경한다.
     # 화면 표시 이름은 템플릿 헬퍼에서 "탈퇴한 사용자"로 숨긴다.
+    db.query(CodeRun).filter_by(user_id=target.id).delete()
     target.username = deleted_username_for(target.id)
     target.password_hash = hash_password(uuid.uuid4().hex + uuid.uuid4().hex)
     target.is_admin = False
@@ -3627,18 +3628,11 @@ def problem_detail(problem_id: int, request: Request, db: Session = Depends(get_
     return templates.TemplateResponse("problem.html", {"request": request, "user": user, "problem": problem, "contest": None, "link": None, "now": now(), "language_options": language_options_for_problem(problem), "problem_tag_names": problem_tag_names(db, problem)})
 
 
-@app.post("/submit")
-def submit(request: Request, problem_id: int = Form(...), language: str = Form(...), code: str = Form(...), visibility: str = Form("private"), contest_id: int | None = Form(None), practice_id: int | None = Form(None), db: Session = Depends(get_db)):
-    user = require_login(request, db)
-    # Lock the account so simultaneous requests cannot bypass per-user limits.
-    db.query(User).filter(User.id == user.id).with_for_update().one()
-    if not user.is_admin:
-        pending = db.query(Submission).filter(Submission.user_id == user.id, Submission.judge_status.in_(["PENDING", "JUDGING"])).count()
-        latest = db.query(Submission.created_at).filter(Submission.user_id == user.id).order_by(Submission.id.desc()).first()
-        if pending >= MAX_PENDING_SUBMISSIONS:
-            raise HTTPException(status_code=429, detail="대기 중인 제출이 많습니다. 채점 완료 후 다시 제출해 주세요.")
-        if latest and (utc_now() - utc_naive(latest[0])).total_seconds() < SUBMIT_INTERVAL_SECONDS:
-            raise HTTPException(status_code=429, detail="제출 간격이 너무 짧습니다. 잠시 후 다시 제출해 주세요.")
+def validate_target(db, user, problem_id, language, code, contest_id, practice_id):
+    if contest_id is not None and practice_id is not None:
+        raise HTTPException(400, "대회와 과제는 함께 지정할 수 없습니다.")
+    if not code.strip() or "\x00" in code:
+        raise HTTPException(400, "실행할 코드를 확인해 주세요.")
     language = normalize_language(language)
     validate_submission_payload(language, code)
     current = now()
@@ -3660,6 +3654,8 @@ def submit(request: Request, problem_id: int = Form(...), language: str = Form(.
 
     practice = None
     if practice_id is not None:
+        if problem.is_contest_only and not user.is_admin:
+            raise HTTPException(403)
         practice = db.query(GroupPractice).filter(GroupPractice.id == practice_id).first()
         if practice is None:
             raise HTTPException(status_code=404, detail="Practice not found")
@@ -3685,6 +3681,48 @@ def submit(request: Request, problem_id: int = Form(...), language: str = Form(.
         if not user.is_admin:
             raise HTTPException(status_code=403, detail="제출할 수 없는 문제입니다.")
 
+    return problem, language, practice, contest
+
+
+@app.post("/api/code-runs")
+def start_code_run(request: Request, problem_id: int = Form(...), language: str = Form(...),
+                   code: str = Form(...), stdin: str = Form(""), contest_id: int | None = Form(None),
+                   practice_id: int | None = Form(None), db: Session = Depends(get_db)):
+    user = require_login(request, db)
+    db.query(User).filter(User.id == user.id).with_for_update().one()
+    problem, language, _, contest = validate_target(db, user, problem_id, language, code, contest_id, practice_id)
+    if contest and contest.is_exam_mode:
+        raise HTTPException(403, "시험에서는 실행할 수 없습니다.")
+    run_id = trials.enqueue(db, user.id, language, code, stdin,
+                            problem_effective_time_limit(problem, language), problem.memory_limit)
+    db.commit()
+    return JSONResponse({"run_id": run_id}, status_code=202, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/code-runs/{run_id}")
+def code_run_status(run_id: str, request: Request, db: Session = Depends(get_db)):
+    user = require_login(request, db)
+    row = db.query(CodeRun).filter_by(user_id=user.id, run_id=run_id).filter(CodeRun.expires > utc_now()).first()
+    if not row:
+        return JSONResponse({}, 404, headers={"Cache-Control": "no-store"})
+    return JSONResponse(dict(status=row.status, stdout=row.stdout, stderr=row.stderr,
+                             runtime_ms=row.runtime_ms, memory_kb=row.memory_kb, truncated=row.truncated),
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.post("/submit")
+def submit(request: Request, problem_id: int = Form(...), language: str = Form(...), code: str = Form(...), visibility: str = Form("private"), contest_id: int | None = Form(None), practice_id: int | None = Form(None), db: Session = Depends(get_db)):
+    user = require_login(request, db)
+    # Lock the account so simultaneous requests cannot bypass per-user limits.
+    db.query(User).filter(User.id == user.id).with_for_update().one()
+    if not user.is_admin:
+        pending = db.query(Submission).filter(Submission.user_id == user.id, Submission.judge_status.in_(["PENDING", "JUDGING"])).count()
+        latest = db.query(Submission.created_at).filter(Submission.user_id == user.id).order_by(Submission.id.desc()).first()
+        if pending >= MAX_PENDING_SUBMISSIONS:
+            raise HTTPException(status_code=429, detail="대기 중인 제출이 많습니다. 채점 완료 후 다시 제출해 주세요.")
+        if latest and (utc_now() - utc_naive(latest[0])).total_seconds() < SUBMIT_INTERVAL_SECONDS:
+            raise HTTPException(status_code=429, detail="제출 간격이 너무 짧습니다. 잠시 후 다시 제출해 주세요.")
+    problem, language, practice, contest = validate_target(db, user, problem_id, language, code, contest_id, practice_id)
     if visibility not in {"private", "public", "accepted_only"}:
         visibility = "private"
     # 대회 제출은 타인이 볼 수 없도록 항상 비공개 처리
@@ -4896,7 +4934,7 @@ def restore_backup_zip(db: Session, backup_bytes: bytes, *, progress=None) -> No
         model_by_table = {model.__tablename__: model for model in BACKUP_MODEL_LIST}
         restored = {}
         for table in Base.metadata.sorted_tables:
-            if table.name == SignupChallenge.__tablename__:
+            if table.name in {SignupChallenge.__tablename__, CodeRun.__tablename__}:
                 restored[table.name] = []
                 continue
             model = model_by_table[table.name]
@@ -6264,9 +6302,40 @@ def select_home_practice(group_id: int, request: Request, practice_id: int = For
 
 
 
+@app.get("/groups/{group_id}/classroom", response_class=HTMLResponse)
+def class_history(request: Request, group_id: int, practice: int = 0, student: int = 0,
+                  problem: int = 0, verdict: str = "", page: int = Query(1, ge=1, le=100000),
+                  submission: int = 0, db: Session = Depends(get_db)):
+    user = require_login(request, db)
+    group = db.get(Group, group_id)
+    if not can_manage_school_group_members(user, group, db):
+        raise HTTPException(403)
+    selected, snippet = None, None
+    if submission:
+        selected = classroom.attempts(db, group.id).filter(Submission.id == submission).first()
+        if not selected or (student and selected.user_id != student) or (
+                practice and practice != selected.practice_id) or (problem and selected.problem_id != problem):
+            raise HTTPException(404)
+        if user.is_admin or selected.user_id == user.id or not (
+                selected.problem.force_private_submission or selected.problem.is_contest_only):
+            snippet = authoring.Renderer().block_code(selected.code, selected.language)
+            if user.id != selected.user_id:
+                audit_log(db, request, user, "class_code_view", "submission", selected.id, f"분반 {group.id}")
+                if not user.is_admin:
+                    create_message(db, selected.user_id, "과제 코드 열람 알림",
+                                   f"{group.name} 담당자 {user.username}님이 제출 #{selected.id} 코드를 확인했습니다.",
+                                   "code_view", related_group_id=group.id, related_submission_id=selected.id)
+                db.commit()
+    context = classroom.dashboard(db, group.id, practice, student, problem, verdict, page)
+    return templates.TemplateResponse("classroom.html", dict(
+        request=request, user=user, group=group, practice=practice, student=student, problem=problem,
+        verdict=verdict, page=page, selected=selected, snippet=snippet, **context),
+        headers={"Cache-Control": "private, no-store"})
+
+
 @app.post("/groups/{group_id}/practices/{practice_id}/feedback")
 def practice_feedback(group_id: int, practice_id: int, request: Request, student: int = Form(...),
-                      content: str = Form(..., max_length=32000), db: Session = Depends(get_db)):
+                      submission_id: int = Form(0), content: str = Form(..., max_length=32000), db: Session = Depends(get_db)):
     user = require_login(request, db)
     group = db.get(Group, group_id)
     if not can_manage_school_group_members(user, group, db):
@@ -6279,9 +6348,19 @@ def practice_feedback(group_id: int, practice_id: int, request: Request, student
     if not content.removeprefix(authoring.MARK).strip():
         raise HTTPException(400, "피드백을 입력하세요.")
     title = f"[과제 피드백] {group.name} · {practice.title} · {user.username}"
-    create_message(db, student, title[:200], content, "feedback", related_group_id=group.id)
+    if submission_id:
+        attempt = classroom.attempts(db, group.id).filter(
+            Submission.id == submission_id, Submission.user_id == student,
+            Submission.practice_id == practice.id).first()
+        if not attempt:
+            raise HTTPException(404)
+        title = f"[과제 피드백] 제출 #{attempt.id} · {attempt.problem_id}번 · {practice.title} · {user.username}"
+    create_message(db, student, title[:200], content, "feedback", related_group_id=group.id,
+                   related_submission_id=submission_id or None)
     audit_log(db, request, user, "practice_feedback", "practice", practice.id, f"수신 회원 번호 {student}")
     db.commit()
+    if submission_id:
+        return RedirectResponse(f"/groups/{group.id}/classroom?practice={practice.id}&student={student}&sent={submission_id}#attempts", 303)
     return RedirectResponse(f"/groups/{group.id}/practices/{practice.id}?sent=1#feedback", 303)
 
 

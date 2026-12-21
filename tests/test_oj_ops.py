@@ -29,6 +29,7 @@ def test_backup_excludes_env_and_rejects_links(tmp_path, monkeypatch):
 
     def pg(cmd, **kw):
         if cmd[0] == "pg_dump":
+            assert "--exclude-table-data=public.code_runs" in cmd
             kw["stdout"].write(b"test")
 
     monkeypatch.setattr(ops.subprocess, "run", pg)

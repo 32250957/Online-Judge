@@ -14,6 +14,7 @@
             {% for key,label,symbol in menu %}
             <a href="?tab={{ key }}" {% if key == tab %}aria-current="page"{% endif %}>{{ icon(symbol) }}{{ label }}{% if key == 'join' and join_requests %}<b>{{ join_requests|length }}</b>{% endif %}</a>
             {% endfor %}
+            {% if school %}<a href="{{ root }}/classroom">{{ icon("status") }}학생별 제출 기록</a>{% endif %}
         </nav>
         <div class="g-space">
         {% if tab == 'overview' %}
@@ -57,7 +58,8 @@
                         {% for m in members %}
                         <tr data-member data-name="{{ m.user.full_name or '' }}" data-student="{{ m.user.student_id or '' }}" data-account="{{ m.user.username }}">
                             <td>{% if m.user_id != group.owner_id and (can_manage_members or m.role == 'member') %}<input type="checkbox" name="member_ids" value="{{ m.user_id }}" data-role="{{ m.role }}" aria-label="{{ m.user.username }} 선택">{% endif %}</td>
-                            <td><a href="/users/{{ m.user.username }}">{{ m.user.username }}</a></td>
+                            <td><a href="/users/{{ m.user.username }}">{{ m.user.username }}</a>
+                            {% if school %}<a class="more" href="{{ root }}/classroom?student={{ m.user_id }}#attempts">제출 기록</a>{% endif %}</td>
                             <td>{{ m.user.full_name or '–' }}</td><td>{{ m.user.student_id or '–' }}</td>
                             <td>{{ {'owner':'소유자','admin':'관리자'}.get(m.role,'회원') }}</td>
                             <td>{{ (m.joined_at|kst_time)[:10] }}</td>

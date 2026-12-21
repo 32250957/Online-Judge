@@ -51,6 +51,9 @@ def test_real_judge_backends(tmp_path, monkeypatch, language, code, expected):
         (tests / f"{i}.out").write_text(f"{i+1}\n")
     result, detail, _, _ = judge.judge_code(1, code, language, 2, 512)
     assert result == expected, detail
+    if expected == "AC":
+        status, output, err, _, _ = judge.run_custom(language, code, "7\n", 5, 512)
+        assert (status, output.strip()) == ("OK", "8"), err
 
 
 def test_isolate_uses_trusted_metadata_and_distinguishes_oom(tmp_path, monkeypatch):

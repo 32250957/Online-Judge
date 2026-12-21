@@ -46,11 +46,12 @@ rollback() {
         fi
     done
     systemctl daemon-reload
-    systemctl restart oj-web
+    systemctl restart oj-web oj-api
     exit 1
 }
 trap rollback ERR
 web_files=(
+    app/static/{codemirror.js,codemirror.css,ide.js,ide.css}
     app/static/{authoring.js,authoring.css,style.css,community.css,groups.css,groups.js,interactive-theme.js,goj.css,goj-admin.css,admin-workspace.js,goj.js,goj.svg,winter.svg}
     app/templates/partials/{question_fields,agreements,round_hero,round_nav,round_discussion,cubes,goj,password,banner_fields,admin_nav}.html
     app/templates/{contest_detail,contest_manage,contests,score_table,group_detail,group_admin,group_content,group_practice_detail,groups,group_form,user_profile}.html
@@ -58,8 +59,8 @@ web_files=(
     app/templates/{login,policy,guardians,register,change_password,admin_users,board_list}.html
     app/templates/{admin_algorithm_tags,admin_backups,admin_diagnostics,admin_profile_assets,admin_ratings,admin_security,problem_form}.html
     app/templates/{admin,admin_problems,admin_audit_logs,contest_form}.html
-    app/templates/{study,account,board_post,group_board_post,admin_notifications}.html
-    app/{authoring,main,models,schema,signup}.py tools/oj_ops.py
+    app/templates/{classroom,study,account,board_post,group_board_post,admin_notifications}.html
+    app/{authoring,classroom,judge_api,trials,main,models,schema,signup}.py tools/oj_ops.py
 )
 for f in "${web_files[@]}"; do
     replace "$f" "/opt/oj/web/$f" 644
@@ -73,9 +74,15 @@ systemctl restart oj-web
 curl -fsS --max-time 10 --retry 10 --retry-connrefused --retry-delay 2 http://127.0.0.1:8000/login >/dev/null
 curl -fsS --max-time 10 http://127.0.0.1:8000/ -o "$saved/home-check.html"
 grep -q '/static/goj.css' "$saved/home-check.html"
-for asset in authoring.js authoring.css community.css groups.css groups.js goj.css goj-admin.css admin-workspace.js goj.js goj.svg winter.svg; do
+for asset in codemirror.js codemirror.css ide.js ide.css authoring.js authoring.css community.css groups.css groups.js goj.css goj-admin.css admin-workspace.js goj.js goj.svg winter.svg; do
     curl -fsS --max-time 10 "http://127.0.0.1:8000/static/$asset" >/dev/null
 done
+# The web process creates new tables before the private API starts using them.
+systemctl restart oj-api
+api_host=$(sed -n 's/^OJ_API_HOST=//p' /etc/oj/api.env)
+status=$(curl --noproxy '*' --cacert /etc/oj/api.crt -sS --max-time 5 --retry 10 \
+    --retry-connrefused --retry-delay 1 -o /dev/null -w '%{http_code}' "https://$api_host:9443/v1/claim")
+[[ "$status" == 401 ]]
 systemctl is-active --quiet oj-api
 trap - ERR
 exec 9>&-

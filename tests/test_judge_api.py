@@ -149,3 +149,60 @@ def test_dispatch_rejects_oversize_or_linked_tests(api, db, monkeypatch):
     path.symlink_to("1.out")
     assert claim(api) is None
     assert db.query(Submission).one().result == "SE"
+
+
+def test_custom_run_worker_and_priority(api, db, monkeypatch):
+    from app import trials
+    from app.models import CodeRun
+    user = db.query(User).one()
+    rid = trials.enqueue(db, user.id, "python", "print(input())", "sample", 10, 1024)
+    db.commit()
+    api.headers['X-OJ-Code-Run'] = '1'
+    official = claim(api)
+    assert 'cases' in official and 'run_id' not in official
+    del api.headers['X-OJ-Code-Run']
+    assert claim(api) is None  # Old workers must never receive a scratch job.
+    api.headers['X-OJ-Code-Run'] = '1'
+
+    class Transport:
+        def post(self, endpoint, **data):
+            response = api.post('/v1/' + endpoint, json=dict(worker='w', **data))
+            assert response.is_success
+            if endpoint == 'claim':
+                job = response.json()
+                assert 'cases' not in job and job['run_id'] == rid
+                assert job['time_limit'] == 5 and job['memory_limit'] == 512
+                db.expire_all()
+                row = db.query(CodeRun).one()
+                assert row.code == row.stdin == ""
+            return response.json()
+
+    if os.getenv("OJ_TEST_ISOLATE") != "1":
+        monkeypatch.setattr(worker, "run_custom", lambda **args: ("OK", args["stdin"] + "\n", "", 5, 6))
+    assert worker.judge_one(Transport(), ['judge'])
+    db.expire_all()
+    row = db.query(CodeRun).one()
+    assert row.status == 'OK' and row.stdout == 'sample\n'
+    assert db.query(Submission).one().judge_status == 'JUDGING'
+    assert db.query(JudgeJob).count() == 1
+
+
+def test_custom_result_requires_fresh_lease(api, db):
+    from app import trials
+    from app.models import CodeRun
+    assert claim(api)
+    trials.enqueue(db, db.query(User).one().id, "python", "pass", "", 2, 128)
+    db.commit()
+    api.headers['X-OJ-Code-Run'] = '1'
+    job = claim(api)
+    assert claim(api) is None
+    body = dict(worker='w', run_id=job['run_id'], lease=job['lease'], result='OK',
+                stdout='result', stderr='', runtime_ms=5, memory_kb=6, truncated=False)
+    for changes, status in [({'lease': '0'*64}, 409), ({'worker':'other'}, 409),
+                            ({'stdout': 'x'*12001}, 422), ({'result':'AC'}, 422)]:
+        assert api.post('/v1/run-result', json={**body, **changes}).status_code == status
+    db.query(CodeRun).update({'expires': queue.now() - timedelta(seconds=1)})
+    db.commit()
+    assert api.post('/v1/run-result', json=body).status_code == 409
+    assert api.post('/v1/heartbeat', json={'worker':'w'}).is_success
+    assert not db.query(CodeRun).count()

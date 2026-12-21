@@ -36,7 +36,7 @@
         }
         const blocks = /^(notes|hints)_text$/.test(area.name);
         const statement = /description$/.test(area.name) && Boolean(form.elements.input_description);
-        const key = ['goj:writing', account, location.pathname, form.getAttribute('action'), area.name].join(':');
+        const key = ['goj:writing', account, location.pathname, form.getAttribute('action'), form.elements.submission_id ? area.name + ':' + form.elements.submission_id.value : area.name].join(':');
         const box = node('div', 'writer');
         const bar = node('div', 'write-actions');
         const panel = node('div', 'write-panes');

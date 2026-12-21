@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.database import SessionLocal
-from app import queue
+from app import queue, trials
 
 app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
 
@@ -50,10 +50,31 @@ class Result(Attempt):
 
 
 @app.post("/v1/claim")
-def claim(body: Claim):
+def claim(body: Claim, request: Request):
     with SessionLocal.begin() as db:
         # Encode before committing so a serialization failure cannot consume a job.
-        return JSONResponse(queue.claim(db, body.worker, body.kinds))
+        job = queue.claim(db, body.worker, body.kinds)
+        if job is None and "judge" in body.kinds and request.headers.get("X-OJ-Code-Run") == "1":
+            job = trials.claim(db, body.worker)
+        return JSONResponse(job)
+
+
+class RunResult(Worker):
+    run_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    lease: str = Field(pattern=r"^[0-9a-f]{64}$")
+    result: Literal["OK", "TLE", "MLE", "RE", "CE", "SE"]
+    stdout: str = Field(max_length=12000)
+    stderr: str = Field(max_length=4000)
+    runtime_ms: int = Field(ge=0, le=2147483647, strict=True)
+    memory_kb: int = Field(ge=0, le=2147483647, strict=True)
+    truncated: bool
+
+
+@app.post("/v1/run-result")
+def run_result(body: RunResult):
+    with SessionLocal.begin() as db:
+        trials.complete(db, body)
+    return {"ok": True}
 
 
 @app.post("/v1/heartbeat")
@@ -64,6 +85,7 @@ def heartbeat(body: Attempt | Worker):
             if not pair:
                 raise HTTPException(409)
             pair[1].lease_until = queue.now() + queue.LEASE
+        trials.purge(db, queue.now())
         queue.log(db, body.worker, "heartbeat", "Isolate worker online")
     return {"ok": True}
 
