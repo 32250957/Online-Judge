@@ -121,12 +121,41 @@ def upload_gcs(folder, bucket, client=None):
     print(f"Uploaded gs://{bucket}/{name} generation {blob.generation}")
 
 
+SNAPSHOT_NAME = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}")
+
+
+def latest_automatic(backup_dir, *, verify_files=False, now=None):
+    """Cheap local freshness for the dashboard. CLI also rechecks every checksum."""
+    root = backup_dir / "automatic"
+    result = {"state": "missing", "hours": None}
+    if backup_dir.is_symlink() or root.is_symlink():
+        return dict(result, state="invalid")
+    try:
+        if not root.exists():
+            return result
+        newest = max((p for p in root.iterdir() if SNAPSHOT_NAME.fullmatch(p.name)), default=None)
+        if not newest:
+            return result
+        stamp = datetime.strptime(newest.name[:16], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+        elapsed = (now or datetime.now(timezone.utc)) - stamp
+        require(elapsed.total_seconds() >= 0 and not newest.is_symlink(), "Invalid backup")
+        for path in (newest / "manifest.json", newest / "database.dump"):
+            require(not path.is_symlink() and path.is_file() and path.stat().st_size, "Incomplete backup")
+        if verify_files:
+            record = verify(newest)
+            require(record["version"] == 2 and record.get("automatic") is True, "Not automatic")
+        return {"state": "stale" if elapsed > timedelta(hours=36) else "recent",
+                "hours": int(elapsed.total_seconds() // 3600)}
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+        return dict(result, state="invalid")
+
+
 def prune_automatic(latest, keep=7):
     # Only our own completed directories in the dedicated automatic subtree.
     require(keep >= 1 and latest.parent.name == "automatic", "Invalid retention target")
     candidates = []
     for path in sorted(latest.parent.iterdir(), reverse=True):
-        if (path.name >= latest.name or not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}", path.name)
+        if (path.name >= latest.name or not SNAPSHOT_NAME.fullmatch(path.name)
                 or path.is_symlink() or not path.is_dir()):
             continue
         if {p.name for p in path.iterdir()} != {*DATA, "database.dump", "manifest.json"}:
@@ -206,6 +235,11 @@ if __name__ == "__main__":
     os.umask(0o077)
     if sys.argv[1:] == ["backup"]:
         snapshot(Path.cwd())
+    elif sys.argv[1:] == ["backup-status"]:
+        result = latest_automatic(Path("backups"), verify_files=True)
+        print(json.dumps(result))
+        if result["state"] != "recent":
+            sys.exit(1)
     elif sys.argv[1:] == ["auto-backup"]:
         automatic_backup(Path.cwd())
     elif sys.argv[1:] == ["import"]:

@@ -7,7 +7,7 @@
     <label><input type="checkbox" name="private" {% if private %}checked{% endif %}> 비공개로 만들기</label>
     <p class="hint">비공개 대회는 OJ 관리자만 볼 수 있어요. 대회 상세에서 공개로 전환할 수 있어요.</p>
     <label>대회명</label><input type="text" name="title" maxlength="200" required>
-    <label>대회 설명</label><textarea name="description" required></textarea>
+    <label>대회 설명</label><textarea data-write name="description" required></textarea>
 
     <label>대회 시작 시각</label><input type="datetime-local" name="start_time" value="{{ default_start }}" required>
     <label>대회 종료 시각</label><input type="datetime-local" name="end_time" value="{{ default_end }}" required>

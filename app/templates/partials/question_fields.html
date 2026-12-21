@@ -1,0 +1,5 @@
+<div class="qa-fields" data-question>
+    <label>문제 번호 · 선택<input name="problem_number" inputmode="numeric" pattern="[1-9][0-9]{0,8}" placeholder="예시 1000" value="{{ (post.related_problem_id if post is defined else problem_filter|default('')) or '' }}"></label>
+    <label>내 공개 제출 번호 · 선택<input name="submission_number" inputmode="numeric" pattern="[1-9][0-9]{0,8}" placeholder="제출 번호" value="{{ (post.related_submission_id or '') if post is defined else (suggested.id if suggested else '') }}"></label>
+    <div class="qa-help">일반 문제에 공개로 제출한 코드만 연결돼요. 비공개로 바꾸면 코드가 숨겨져요. <button type="button" data-example hidden>반례 양식 넣기</button></div>
+</div>

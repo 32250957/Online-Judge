@@ -24,6 +24,7 @@ web() (
 )
 case ${1:-} in
     check) web -m tools.regression_check ;;
+    backup-status) web -m tools.oj_ops backup-status ;;
     auto-backup) web -m tools.oj_ops auto-backup ;;
     verify) web -m tools.oj_ops verify "$(realpath -e "$2")" ;;
     init|import)
@@ -46,5 +47,5 @@ case ${1:-} in
             systemctl stop "${resume[@]}"
         fi
         web -m tools.oj_ops backup ;;
-    *) echo 'oj start | stop | status | restart | logs | check | import ZIP | backup | auto-backup | verify DIRECTORY' >&2; exit 1 ;;
+    *) echo 'oj start | stop | status | restart | logs | check | import ZIP | backup | auto-backup | backup-status | verify DIRECTORY' >&2; exit 1 ;;
 esac

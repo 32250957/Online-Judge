@@ -424,6 +424,14 @@ class JudgeLog(Base):
     submission = relationship("Submission")
 
 
+class StudyEntry(Base):
+    __tablename__ = "study_entries"
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    problem_id = Column(Integer, ForeignKey("problems.id", ondelete="CASCADE"), primary_key=True)
+    shelf = Column(String(50), primary_key=True)
+    memo = Column(Text, nullable=False, default="")
+
+
 class BoardPost(Base):
     __tablename__ = "board_posts"
 
@@ -435,6 +443,9 @@ class BoardPost(Base):
     author_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     title = Column(String(200), nullable=False)
     content = Column(Text, nullable=False, default="")
+    related_problem_id = Column(Integer, nullable=True)
+    related_submission_id = Column(Integer, nullable=True)
+    accepted_comment_id = Column(Integer, nullable=True)
     is_pinned = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime(timezone=False), server_default=func.now())
     updated_at = Column(DateTime(timezone=False), server_default=func.now(), onupdate=func.now())

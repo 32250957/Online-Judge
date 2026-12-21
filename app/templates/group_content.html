@@ -19,7 +19,7 @@
         <summary>새 {{ work }} 만들기</summary>
         <form action="{{ root }}/practices/new" method="post">
             <label for="group_content-1">제목</label><input id="group_content-1" type="text" name="title" required>
-            <label for="group_content-2">설명</label><textarea id="group_content-2" name="description" class="short-textarea"></textarea>
+            <label for="group_content-2">설명</label><textarea data-write id="group_content-2" name="description" class="short-textarea"></textarea>
             <label for="group_content-3">시작 시각</label><input id="group_content-3" type="datetime-local" name="start_time" value="{{ default_start }}">
             <label for="group_content-4">종료 시각</label><input id="group_content-4" type="datetime-local" name="end_time" value="{{ default_end }}">
             <label for="group_content-5">초기 문제 번호</label><input id="group_content-5" type="text" name="problem_order" placeholder="선택 사항: 1000, 1001">
@@ -53,7 +53,7 @@
         <summary>문제집 만들기</summary>
         <form action="{{ root }}/problemsets/new" method="post">
             <label for="group_content-6">제목</label><input id="group_content-6" type="text" name="title" required>
-            <label for="group_content-7">설명</label><textarea id="group_content-7" name="description" class="short-textarea"></textarea>
+            <label for="group_content-7">설명</label><textarea data-write id="group_content-7" name="description" class="short-textarea"></textarea>
             <button type="submit">문제집 추가</button>
         </form>
     </details>
@@ -85,7 +85,7 @@
         </form>
         <form action="{{ root }}/problemsets/{{ item.id }}/edit-description" method="post" class="inline-form">
             <label for="group_content-10-{{ item.id }}">설명 수정</label>
-            <textarea id="group_content-10-{{ item.id }}" name="description" class="short-textarea">{{ item.description }}</textarea>
+            <textarea data-write id="group_content-10-{{ item.id }}" name="description" class="short-textarea">{{ item.description }}</textarea>
             <button type="submit">저장</button>
         </form>
         {% endif %}
@@ -100,7 +100,7 @@
         <summary>새 대회 만들기</summary>
         <form action="{{ root }}/contests/new" method="post">
             <label for="group_content-11">제목</label><input id="group_content-11" type="text" name="title" required>
-            <label for="group_content-12">설명</label><textarea id="group_content-12" name="description" class="short-textarea"></textarea>
+            <label for="group_content-12">설명</label><textarea data-write id="group_content-12" name="description" class="short-textarea"></textarea>
             <label for="group_content-13">시작 시각</label><input id="group_content-13" type="datetime-local" name="start_time" value="{{ default_start }}">
             <label for="group_content-14">종료 시각</label><input id="group_content-14" type="datetime-local" name="end_time" value="{{ default_end }}">
             <label for="group_content-15">초기 문제 번호</label><input id="group_content-15" type="text" name="problem_order" placeholder="선택 사항: 1001, 1000, 1002">
@@ -139,7 +139,7 @@
         {% if managing %}
         <details class="g-editor"><summary>대회 설정</summary>
             <form action="{{ root }}/contests/{{ item.id }}/edit-description" method="post" class="inline-form">
-                <textarea name="description" class="short-textarea">{{ item.description }}</textarea>
+                <textarea data-write name="description" class="short-textarea">{{ item.description }}</textarea>
                 <button type="submit">설명 저장</button>
             </form>
         <div class="g-flex">

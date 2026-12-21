@@ -14,6 +14,7 @@ from starlette.requests import Request
 from app.database import SessionLocal
 from app.models import User, Problem, Submission, Contest, ContestProblem, Group, GroupMember, GroupContest, JudgeJob
 from app.security import hash_password
+from app.signup import credential
 
 
 def make_user(db, name="participant", **kwargs):
@@ -51,7 +52,7 @@ def add_submission(db, user, problem, contest=None, **kwargs):
 
 def request_for(user, method="GET", path="/"):
     return Request({"type": "http", "method": method, "path": path, "headers": [], "query_string": b"",
-                    "session": {"user_id": user.id} if user else {}})
+                    "session": {"user_id": user.id, "credential": credential(user)} if user else {}})
 
 
 def test_elapsed_and_ranking_exclude_ce_se(db, app_main):

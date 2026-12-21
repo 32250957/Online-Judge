@@ -1,0 +1,52 @@
+main .writer { min-width:0; max-width:100%; width:100%; margin:8px 0 16px; overflow:hidden; background:var(--bg); border:1px solid var(--rule); border-radius:12px; color:var(--ink); font:400 .9rem/1.6 system-ui,sans-serif; text-align:left }
+main .writer:focus-within { border-color:var(--violet) }
+main .writer .write-actions { display:flex; align-items:center; flex-wrap:wrap; padding:6px; gap:3px; background:var(--side); border-bottom:1px solid var(--rule) }
+main .writer .write-actions :is(button,select) { display:inline-flex; width:auto; flex:none; min-width:32px; min-height:32px; height:auto; margin:0; padding:5px 8px; justify-content:center; border:0; border-radius:7px; background:transparent; color:var(--secondary); font:600 .81rem/1.4 system-ui,sans-serif; box-shadow:none; transform:none }
+main .writer .write-actions :is(button:hover,select:hover,[aria-pressed=true]) { background:var(--on); color:var(--lime) }
+main .writer .write-actions select { max-width:112px; background-color:var(--side) }
+main .writer .write-actions button:first-child { color:var(--violet) }
+.write-actions [aria-label="기울임"] { font-style:italic!important }
+.write-actions [aria-label="취소선"] { text-decoration:line-through }
+main .writer .write-foot { border-bottom:none; border-top:1px solid var(--rule); padding:3px 10px 3px 15px }
+.write-foot small { margin-right:auto }
+.write-panes { display:grid; grid-template-columns:minmax(0,1fr) }
+main .writer .write-panes textarea { width:100%; min-height:145px; margin:0; border:none; border-radius:0; padding:14px; font:400 .93rem/1.8 monospace; resize:vertical; outline:none; box-shadow:none }
+main .writer.expanded .write-panes textarea { min-height:58vh }
+.write-output { padding:14px; max-height:62vh; overflow:auto; border-top:1px solid var(--rule); background:var(--card) }
+@media (min-width:960px) {
+    .write-panes:has(.write-output:not([hidden])) { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .write-output { border-left:1px solid var(--rule); border-top:0 }
+}
+main .writer [hidden],main .goj-md [hidden] { display:none!important }
+main .goj-md { display:flow-root; white-space:normal; overflow-wrap:anywhere; line-height:1.8; font-family:inherit; max-width:100%; overflow-x:auto; text-align:left }
+main .goj-md :is(p,blockquote,ul,ol,table,.snippet,details) { margin:10px 0 }
+main .goj-md em { font-style:italic }
+main .goj-md :is(ol,ul) { padding-left:1.6em }
+main .goj-md a { color:var(--violet); text-decoration:underline; text-underline-offset:3px }
+main .goj-md blockquote { padding:2px 16px; color:var(--secondary); border-left:3px solid var(--violet) }
+main .goj-md img { max-width:100%; height:auto; border-radius:7px }
+main .goj-md table { width:auto; min-width:0; border-collapse:collapse }
+main .goj-md :is(td,th) { padding:6px 16px; border:1px solid var(--rule) }
+main .goj-md :is(.md-reveal,.md-spoiler,code) { padding:3px 7px; background:var(--on); border-radius:6px; color:var(--ink) }
+main .goj-md .snippet { background:var(--bg); border:1px solid var(--rule); border-radius:10px; overflow:hidden; padding:10px 16px }
+main .goj-md .snippet :is(pre,code) { display:block; background:none; white-space:pre; word-break:normal; line-height:1.55; overflow:auto; padding:0; margin:0; border:0 }
+.snippet :is(.k,.kt,.kn,.kd,.kc,.o) { color:var(--violet) }
+.snippet :is(.s,.s1,.s2,.mi,.mf,.se) { color:var(--green) }
+.snippet :is(.nf,.nb,.nc) { color:var(--lime) }
+.snippet :is(.c,.c1,.cm,.cp) { color:var(--muted) }
+main .post-header-row:has(.post-edit-details[open]) { display:block }
+main .post-edit-details[open] { width:100%; max-width:none; position:static; margin:16px 0 }
+main .post-edit-details[open] form { width:100%; max-width:none }
+main .accepted-answer { border:1px solid var(--green); padding:16px; border-radius:12px }
+.answer-label { color:var(--green); font-size:.85rem; font-weight:650; margin-right:6px }
+.qa-meta { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin:12px 0; color:var(--violet); font-size:.91rem }
+.qa-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr)); gap:12px; margin-top:12px }
+.qa-fields[hidden] { display:none }
+.qa-fields label input { display:block; width:100%; margin-top:6px }
+main .qa-fields .qa-help { grid-column:1/-1; font-size:.86rem; color:var(--muted) }
+.study { display:grid; gap:12px; min-width:0; margin-bottom:18px; overflow-wrap:anywhere }
+.study .study-row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; border-top:1px solid var(--rule); padding:14px 0 4px }
+.study .study-row a:first-child { margin-right:auto; font-weight:600 }
+.study .qa-meta a { white-space:normal; max-width:100% }
+.study progress { width:100%; height:9px; accent-color:var(--lime) }
+.study form textarea { width:100%; min-height:60px; margin:8px 0; font:inherit }

@@ -4,6 +4,7 @@
     <h1>문제 목록</h1>
     <div class="row">
         {% if user and user.is_admin %}<a class="btn" href="/admin/problems/new">일반 문제 추가</a>{% endif %}
+        {% if user %}<a class="btn" href="/study">내 문제집</a>{% endif %}
         <button class="btn primary" data-random>{{ icon('shuffle') }} 랜덤 문제</button>
     </div>
 </div>

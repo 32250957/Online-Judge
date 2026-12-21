@@ -9,12 +9,20 @@
     {% endfor %}
 </div>
 
+{% if board_type == "question" %}
+<form method="get" class="qa-meta">
+    <input type="number" min="1" max="999999999" name="problem" aria-label="문제 번호" placeholder="문제 번호" value="{{ problem_filter or '' }}" style="max-width:150px">
+    <label><input type="checkbox" name="unanswered" value="1" {{ 'checked' if unanswered }}> 미해결만</label>
+    <button class="btn">검색</button><a href="/boards/question">초기화</a>
+</form>
+{% endif %}
 {% if can_write %}
-<details class="box">
+<details class="box"{% if suggested %} open{% endif %}>
     <summary>글쓰기</summary>
     <form action="/boards/{{ board_type }}/new" method="post">
         <label>제목</label><input type="text" name="title" required>
-        <label>내용</label><textarea name="content" class="short-code-textarea" required></textarea>
+        {% if board_type == 'question' %}{% include 'partials/question_fields.html' %}{% endif %}
+        <label>내용</label><textarea data-write name="content" class="short-code-textarea" required></textarea>
         {% if user and user.is_admin %}<label><input type="checkbox" name="is_pinned"> 상단 고정</label>{% endif %}
         <button type="submit">등록</button>
     </form>
@@ -34,7 +42,7 @@
     <tr class="board-row{% if post.is_pinned %} pinned-row{% endif %}">
         <td>{{ post.display_number or post.id }}</td>
         <td>{{ board_types.get(post.board_type, post.board_type) }}</td>
-        <td><a href="/boards/posts/{{ post.id }}">{{ post.title }}</a></td>
+        <td>{% if post.accepted_comment_id %}<span class="answer-label">해결</span>{% endif %}<a href="/boards/posts/{{ post.id }}">{{ post.title }}</a></td>
         <td>{% if post.author and not post.author.is_deleted %}<a class="username-link" href="/users/{{ post.author.username }}">{{ display_username(post.author) }}</a>{% else %}{{ display_username(post.author) }}{% endif %}</td>
         <td>{{ post.created_at|kst_time }}</td>
     </tr>

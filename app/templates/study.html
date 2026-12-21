@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row headline"><h1>내 문제집</h1><a class="btn" href="/problems">문제 목록</a></div>
+<section class="card study">
+    <h2>다시 풀어볼 문제 <span class="answer-label">{{ review|length }}</span></h2>
+    <p class="hint">일반 제출에서 시도했지만 아직 맞히지 못한 문제예요. 최근 제출 순으로 표시합니다.</p>
+    {% for p in review %}
+    <div class="study-row"><a href="/problems/{{ p.id }}">#{{ p.id }} · {{ problem_title(p) }}</a>
+        <a class="dim" href="/submissions/{{ latest[p.id] }}">최근 제출</a>
+        <a class="more" href="/study?problem={{ p.id }}#add">문제집에 추가</a>
+    </div>
+    {% else %}<p class="dim">지금은 다시 풀 문제가 없어요.</p>{% endfor %}
+</section>
+<section class="card study" id="add">
+    <h2>문제 추가{% if selected %} · {{ problem_title(selected) }}{% endif %}</h2>
+    <form method="post" action="/study" class="qa-fields">
+        <label>문제집 이름<input name="shelf" list="shelves" maxlength="50" value="{{ shelf }}" required placeholder="예시 · 기말고사 대비"></label>
+        <datalist id="shelves">{% for name in shelves %}<option value="{{ name }}"></option>{% endfor %}</datalist>
+        <label>공개 문제 번호<input name="problem_id" type="number" min="1" max="2147483647" value="{{ selected.id if selected else '' }}" required></label>
+        <label class="qa-help">나만 보는 복습 메모 · 선택<textarea name="memo" maxlength="4000" rows="3" placeholder="틀린 이유나 다시 생각해 볼 아이디어를 적어 두세요."></textarea></label>
+        <button class="btn primary">문제집에 추가</button>
+    </form>
+</section>
+<section class="card study">
+    <div class="qa-meta"><a class="btn {{ 'primary' if not shelf }}" href="/study#books">전체</a>
+        {% for name in shelves %}<a class="btn {{ 'primary' if name == shelf }}" href="/study?shelf={{ name|urlencode }}#books">{{ name }}</a>{% endfor %}
+    </div>
+    {% set count = namespace(ac=0) %}
+    {% for entry,p in saved if p.id in solved %}{% set count.ac = count.ac + 1 %}{% endfor %}
+    <h2 id="books">{{ shelf or '전체 문제집' }} · {{ count.ac }} / {{ saved|length }} 해결</h2>
+    {% if saved %}<progress aria-label="일반 제출 해결률" max="{{ saved|length }}" value="{{ count.ac }}"></progress>{% endif %}
+    {% for entry,p in saved %}
+    <form method="post" action="/study">
+        <input type="hidden" name="problem_id" value="{{ p.id }}"><input type="hidden" name="shelf" value="{{ entry.shelf }}">
+        <div class="study-row">
+            <a href="/problems/{{ p.id }}">#{{ p.id }} · {{ problem_title(p) }}</a>
+            <span class="dim">{{ entry.shelf }}</span><b class="answer-label">{{ '해결' if p.id in solved else ('시도 중' if p.id in latest else '미해결') }}</b>
+        </div>
+        <textarea aria-label="{{ p.id }}번 복습 메모" name="memo" maxlength="4000" rows="2" placeholder="나만 보는 복습 메모">{{ entry.memo }}</textarea>
+        <div class="row"><button class="btn" name="action" value="save">메모 저장</button>
+        <button name="action" value="remove" onclick="return confirm('문제집에서 이 문제와 메모를 삭제할까요?')">목록에서 제거</button></div>
+    </form>
+    {% else %}<p class="dim">문제집 이름과 문제 번호를 입력해 첫 문제를 추가해 보세요.</p>{% endfor %}
+</section>
+{% endblock %}

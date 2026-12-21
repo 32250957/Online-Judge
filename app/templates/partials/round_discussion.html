@@ -11,7 +11,7 @@
             {% if problem_list_visible %}{% for item in stats %}<option value="{{ item.problem.id }}">{{ item.link.label }} - {{ item.problem.title }}</option>{% endfor %}{% endif %}
         </select>
         <label>질문 내용</label>
-        <textarea name="content" placeholder="문제에 대한 질문을 남겨 주세요. 공개될 수 있으니 개인정보는 적지 마세요." required></textarea>
+        <textarea data-write name="content" placeholder="문제에 대한 질문을 남겨 주세요. 공개될 수 있으니 개인정보는 적지 마세요." required></textarea>
         <button type="submit">질문 등록</button>
     </form>
     {% else %}<p>질문하려면 로그인해야 합니다.</p>{% endif %}
@@ -24,7 +24,7 @@
         {% if q.answer %}<p><b>답변</b></p>{{ q.answer|rich_text }}{% else %}<p class="hint">아직 답변 없음</p>{% endif %}
         {% if can_manage_contest %}
         <form action="/admin/questions/{{ q.id }}/answer" method="post">
-            <label>답변</label><textarea name="answer" required>{{ q.answer if q.answer else "" }}</textarea>
+            <label>답변</label><textarea data-write name="answer" required>{{ q.answer if q.answer else "" }}</textarea>
             <label><input type="checkbox" name="is_public" {% if q.is_public %}checked{% endif %}> 공개 질문으로 표시</label>
             <button type="submit">답변 저장</button>
         </form>
@@ -61,7 +61,7 @@
             {% if can_manage_contest %}
             <form action="/admin/contests/{{ contest.id }}/editorials/{{ item.problem.id }}" method="post" enctype="multipart/form-data" class="sub-box">
                 <label>에디토리얼 내용</label>
-                <textarea name="content" class="short-textarea" placeholder="풀이 아이디어, 시간 복잡도, 주의할 반례 등을 작성하세요.">{{ editorial.content if editorial else "" }}</textarea>
+                <textarea data-write name="content" class="short-textarea" placeholder="풀이 아이디어, 시간 복잡도, 주의할 반례 등을 작성하세요.">{{ editorial.content if editorial else "" }}</textarea>
                 <label>이미지 업로드</label>
                 <input type="file" name="image" accept="image/png,image/jpeg,image/gif,image/webp">
                 {% if editorial and editorial.image_path %}

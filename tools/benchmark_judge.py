@@ -55,12 +55,15 @@ def benchmark(workdir, backend, count, workers, box_id):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--submissions", type=int, default=36)
+    sizes = parser.add_mutually_exclusive_group()
+    sizes.add_argument("--submissions", type=int, default=36)
+    sizes.add_argument("--classroom", action="store_true", help="Compare 10, 30 and 50 queued submissions")
     parser.add_argument("--cases", type=int, default=8)
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--box-id", type=int, default=20, help="First of the reserved Isolate box IDs")
     args = parser.parse_args()
-    if not 1 <= args.workers <= args.submissions or args.cases < 1 or args.box_id < 0:
+    batches = [10, 30, 50] if args.classroom else [args.submissions]
+    if not 1 <= args.workers <= min(batches) or args.cases < 1 or args.box_id < 0:
         parser.error("Use positive submission and case counts, 1 to submissions workers, and a nonnegative box ID.")
 
     with tempfile.TemporaryDirectory(prefix="oj-benchmark-") as workdir:
@@ -69,11 +72,13 @@ def main():
         for i in range(1, args.cases + 1):
             (tests / f"{i}.in").write_text(f"{i}\n")
             (tests / f"{i}.out").write_text(f"{i+1}\n")
-        print(f"{args.submissions} submissions, {args.cases} cases each, {args.workers} workers. Seconds.", flush=True)
-        print("| Backend | Batch | p95 queue wait | p95 judging | p95 end-to-end |", flush=True)
-        print("| --- | ---: | ---: | ---: | ---: |", flush=True)
-        results = benchmark(workdir, "isolate", args.submissions, args.workers, args.box_id)
-        print("| isolate | " + " | ".join(f"{value:.3f}" for value in results) + " |", flush=True)
+        print(f"{args.cases} cases each, {args.workers} workers. Seconds.", flush=True)
+        print("| Submissions | Batch | p95 queue wait | p95 judging | p95 end-to-end | Jobs/s |", flush=True)
+        print("| ---: | ---: | ---: | ---: | ---: | ---: |", flush=True)
+        for count in batches:
+            results = benchmark(workdir, "isolate", count, args.workers, args.box_id)
+            print(f"| {count} | " + " | ".join(f"{value:.3f}" for value in results) +
+                  f" | {count / results[0]:.2f} |", flush=True)
 
 
 if __name__ == "__main__":

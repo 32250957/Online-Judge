@@ -9,7 +9,7 @@
                {% if error %}aria-invalid="true" aria-describedby="group-error"{% endif %}>
         {% if error %}<p role="alert" id="group-error">{{ error }}</p>{% endif %}
         <label for="group-description">설명 <span class="muted">(선택)</span></label>
-        <textarea id="group-description" name="description" placeholder="그룹의 목적이나 활동 내용을 적어 주세요.">{{ description|default('') }}</textarea>
+        <textarea data-write id="group-description" name="description" placeholder="그룹의 목적이나 활동 내용을 적어 주세요.">{{ description|default('') }}</textarea>
         <label class="remember"><input type="checkbox" name="is_public" {% if public|default(true) %}checked{% endif %}> 공개 그룹</label>
         <button type="submit" class="btn primary">그룹 생성</button>
     </form>
