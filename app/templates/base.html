@@ -17,8 +17,11 @@
     <link rel="stylesheet" href="/static/site-appearance.css?v=1">
     <link rel="stylesheet" href="/static/community.css?v=1">
     {% if request.url.path.startswith('/admin') %}<link rel="stylesheet" href="/static/goj-admin.css?v=2"><script defer src="/static/admin-workspace.js?v=1"></script>{% endif %}
+    <link rel="stylesheet" href="/static/authoring.css">
+    <script defer src="/static/authoring.js" data-account="{{ user.id if user else '' }}"></script>
     <script>
         window.MathJax = {
+            loader: {load: ['ui/safe']},
             tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']] },
             svg: { fontCache: "local" },
             options: { enableMenu: true }
@@ -38,7 +41,7 @@
 {% set path = request.url.path.split('/')[1] %}
 {% set pages = [('', '홈', 'home'), ('problems','문제','problems'), ('submissions','채점 현황','status'), ('contests','대회','contest'), ('groups','그룹','group'), ('boards/all','게시판','board')] %}
 {% set current = {'boards':'boards/all', 'my-submissions':'submissions'}.get(path,path) %}
-{% set labels = dict(login='로그인',register='회원가입',admin='관리자',users='프로필',messages='메시지함',queue='채점 큐') %}
+{% set labels = dict(study='내 문제집',account='계정 보안',login='로그인',register='회원가입',admin='관리자',users='프로필',messages='메시지함',queue='채점 큐') %}
 <aside id="goj-menu" aria-label="주 메뉴"{% if appearance_preview %} inert{% endif %}>
     <div class="brand">
         <a href="/" aria-label="GOJ · Geumyeom Online Judge">{{ goj_mark() }}<strong>GOJ</strong><span>Geumyeom Online Judge</span></a>
@@ -89,6 +92,8 @@
             <div class="account-list">
                 <a href="/users/{{ user.username }}">내 프로필</a>
                 <a href="/messages">메시지함</a>
+                <a href="/study">내 문제집 · 복습</a>
+                <a href="/account/email">계정 보안</a>
                 <a href="/logout">로그아웃</a>
             </div>
         </details>

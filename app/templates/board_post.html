@@ -9,7 +9,8 @@
             <summary class="button secondary small-button">수정</summary>
             <form action="/boards/posts/{{ post.id }}/edit" method="post">
                 <label>제목</label><input type="text" name="title" value="{{ post.title }}" required>
-                <label>내용</label><textarea name="content" class="short-code-textarea">{{ post.content }}</textarea>
+                {% if user.id == post.author_id and (post.board_type == 'question' or group is defined) %}{% include 'partials/question_fields.html' %}{% endif %}
+                <label>내용</label><textarea data-write name="content" class="short-code-textarea">{{ post.content }}</textarea>
                 {% if user and user.is_admin %}<label><input type="checkbox" name="is_pinned" {% if post.is_pinned %}checked{% endif %}> 상단 고정</label>{% endif %}
                 <button type="submit">저장</button>
             </form>
@@ -20,13 +21,27 @@
         {% endif %}
     </div>
     <p class="hint">{{ board_name }} · {% if post.author and not post.author.is_deleted %}<a class="username-link" href="/users/{{ post.author.username }}">{{ display_username(post.author) }}</a>{% else %}{{ display_username(post.author) }}{% endif %} · {{ post.created_at|kst_time }}</p>
+    {% if linked_problem %}
+    <div class="qa-meta">
+        <a href="/problems/{{ linked_problem.id }}">#{{ linked_problem.id }} · {{ problem_title(linked_problem) }}</a>
+        {% if linked_submission %}<a href="/submissions/{{ linked_submission.id }}">제출 #{{ linked_submission.id }} · {{ language_label(linked_submission.language) }} · {{ result_label(linked_submission.result) }}</a>{% endif %}
+    </div>
+    {% if linked_submission %}<details><summary>연결된 공개 코드 보기</summary><pre><code>{{ linked_submission.code }}</code></pre></details>{% endif %}
+    {% endif %}
     <div class="post-content">{{ post.content|rich_text }}</div>
 </section>
 
 <section class="box">
     <h3>댓글</h3>
     {% for comment in comments %}
-    <div class="comment-card">
+    {% set chosen = post.accepted_comment_id == comment.id %}
+    <div class="comment-card{% if chosen %} accepted-answer{% endif %}">
+        {% if chosen %}<b class="answer-label">채택된 답변</b>{% endif %}
+        {% if post.board_type == 'question' and user and user.id == post.author_id and comment.author_id != user.id %}
+        <form method="post" action="/boards/posts/{{ post.id }}/answer">
+            <button class="btn" name="comment_id" value="{{ 0 if chosen else comment.id }}">{{ '채택 취소' if chosen else '답변 채택' }}</button>
+        </form>
+        {% endif %}
         <p class="hint">{% if comment.author and not comment.author.is_deleted %}<a class="username-link" href="/users/{{ comment.author.username }}">{{ display_username(comment.author) }}</a>{% else %}{{ display_username(comment.author) }}{% endif %} · {{ comment.created_at|kst_time }}</p>
         <div>{{ comment.content|rich_text }}</div>
         {% if user and (user.is_admin or comment.author_id == user.id) %}
@@ -44,7 +59,7 @@
         <summary class="button secondary">댓글 쓰기</summary>
         <form action="/boards/posts/{{ post.id }}/comments" method="post">
             <label>댓글 내용</label>
-            <textarea name="content" class="short-textarea" required></textarea>
+            <textarea data-write name="content" class="short-textarea" required></textarea>
             <button type="submit">등록</button>
         </form>
     </details>

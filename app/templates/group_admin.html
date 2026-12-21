@@ -134,7 +134,7 @@ student01,임시비밀번호,홍길동,10101"></textarea>
                     <label for="group_admin-1">제목</label>
                     <input id="group_admin-1" name="title" required placeholder="예: 이번 주 연습 안내">
                     <label for="group_admin-2">내용</label>
-                    <textarea id="group_admin-2" name="content" class="short-textarea"></textarea>
+                    <textarea data-write id="group_admin-2" name="content" class="short-textarea"></textarea>
                     <label><input type="checkbox" name="create_board_notice"> 그룹 공지 게시글로도 등록</label>
                     <label><input type="checkbox" name="pin_notice"> 공지 상단 고정</label>
                     <button type="submit">그룹 알림 발송</button>
@@ -143,7 +143,7 @@ student01,임시비밀번호,홍길동,10101"></textarea>
         {% elif tab == 'settings' %}
             <section class="card"><h2>그룹 소개 및 공개 범위</h2>
                 <form action="{{ root }}/edit-description" method="post">
-                    <textarea aria-label="그룹 소개" name="description" class="short-textarea">{{ group.description }}</textarea>
+                    <textarea data-write aria-label="그룹 소개" name="description" class="short-textarea">{{ group.description }}</textarea>
                     <button type="submit">설명 저장</button>
                 </form>
                 <form action="{{ root }}/visibility" method="post" class="inline-form">

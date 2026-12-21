@@ -182,9 +182,9 @@
         <form action="/admin/contests/{{ contest.id }}/add-new-problem" method="post">
             {% if not group_contest or (user and user.is_admin) %}<label>내부 문제 ID</label><input type="number" name="problem_id" placeholder="비워두면 자동 생성">{% endif %}
             <label>제목</label><input type="text" name="title" required>
-            <label>문제 설명</label><textarea name="description" required></textarea>
-            <label>입력 설명</label><textarea name="input_description" required></textarea>
-            <label>출력 설명</label><textarea name="output_description" required></textarea>
+            <label>문제 설명</label><textarea data-write name="description" required></textarea>
+            <label>입력 설명</label><textarea data-write name="input_description" required></textarea>
+            <label>출력 설명</label><textarea data-write name="output_description" required></textarea>
             <label>기본 시간 제한(초)</label><input type="number" name="time_limit" value="2" min="1" max="60" required>
             <label>메모리 제한(MB)</label><input type="number" name="memory_limit" value="256" min="16" max="4096" required>
             <details class="sub-box question-card">

@@ -86,7 +86,17 @@ def lock_delivery(db):
         db.execute(text("SELECT pg_advisory_xact_lock(70655142)"))
 
 
-def issue(db, email, source, purpose, now, reviewer=None):
+def credential(user):
+    return tag("credential", str(user.id), user.password_hash, user.email or "")
+
+
+def verified_account(user):
+    return bool(user and user.email and user.email_verified_at and not (
+        user.is_deleted or user.is_admin or user.must_change_password or user.guardian_email
+        or user.student_id or user.policy_version == "school-pending"))
+
+
+def issue(db, email, source, purpose, now, reviewer=None, *, binding=""):
     recipient = tag("mail", email)
     origin = tag("source", source)
     lock_delivery(db)
@@ -132,6 +142,11 @@ def issue(db, email, source, purpose, now, reviewer=None):
         expiry = timedelta(hours=24)
         subject = "법정대리인 동의 확인 및 가입 코드"
         body = f"운영팀이 회신을 확인했습니다. 아동과 함께 {site}/register?kind=guardian 에서 가입을 완료해 주세요.\n가입 코드 {code}\n24시간 동안 한 번만 사용할 수 있습니다."
+    elif purpose in {"reset", "change_email"} and binding:
+        code = f"{secrets.randbelow(100000000):08d}"
+        expiry = timedelta(minutes=10)
+        subject = "비밀번호 재설정" if purpose == "reset" else "이메일 변경"
+        body = f"{subject} 인증번호 {code}\n10분 동안 한 번만 사용할 수 있습니다. 누구에게도 번호를 알려 주지 마세요."
     elif purpose == "normal":
         code = f"{secrets.randbelow(100000000):08d}"
         expiry = timedelta(minutes=10)
@@ -148,7 +163,7 @@ def issue(db, email, source, purpose, now, reviewer=None):
     db.add(row)
     db.flush()
     key = row.id
-    row.digest = tag(purpose, recipient, str(key), code)
+    row.digest = tag(purpose, recipient, str(key), binding + code)
     db.commit()
     try:
         deliver(email, subject, body)
@@ -159,7 +174,7 @@ def issue(db, email, source, purpose, now, reviewer=None):
     return True
 
 
-def consume(db, email, purpose, code, now):
+def consume(db, email, purpose, code, now, *, binding=""):
     """Caller commits successful consumption together with the protected action."""
     if purpose == "consent":
         lock_delivery(db)
@@ -169,7 +184,7 @@ def consume(db, email, purpose, code, now):
     ).order_by(Challenge.id.desc()).with_for_update().first()
     if not row or (purpose == "guardian" and not row.checked_by):
         return None
-    if not hmac.compare_digest(row.digest, tag(purpose, recipient, str(row.id), code.strip())):
+    if not hmac.compare_digest(row.digest, tag(purpose, recipient, str(row.id), binding + code.strip())):
         row.attempts += 1
         if row.attempts >= LIMIT:
             row.digest = None

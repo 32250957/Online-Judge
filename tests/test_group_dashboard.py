@@ -152,3 +152,17 @@ def test_class_csv_skips_duplicates_and_returns_to_admin(classroom):
     added = classroom.post("/groups/1/members/bulk-add", data=form)
     assert added.url.path == "/groups/1/admin" and "회원 1명 추가 · 3건 건너뜀" in added.text
     assert "visitor" in classroom.get("/groups/1/admin?tab=members").text
+
+
+def test_only_approved_class_managers_can_give_individual_feedback(classroom, db):
+    from app.models import Message
+    data = dict(csrf_token=login(classroom, "teacher"), student=2, content="Use two loops")
+    url = "/groups/1/practices/1/feedback"
+    assert classroom.post(url, data=data | dict(student=4)).status_code == 404
+    assert classroom.post("/groups/1/practices/3/feedback", data=data).status_code == 404
+    assert classroom.post("/groups/2/practices/3/feedback", data=data).status_code == 403
+    assert classroom.post(url, data=data, follow_redirects=False).status_code == 303
+    data.update(csrf_token=login(classroom, "student"))
+    assert classroom.post(url, data=data).status_code == 403
+    assert "Use two loops" in classroom.get("/messages").text
+    assert db.query(Message).filter_by(message_type="feedback").one().user_id == 2

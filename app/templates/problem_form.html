@@ -66,25 +66,15 @@
 </section>
 <section id="statement" data-panel="problem" data-label="문제 지문" class="box work-form">
 <h3>문제 지문</h3>
-<label>문제 설명</label><textarea name="description" required>{{ problem.description if problem else '' }}</textarea>
-    <label>입력 설명</label><textarea name="input_description" required>{{ problem.input_description if problem else '' }}</textarea>
-    <label>출력 설명</label><textarea name="output_description" required>{{ problem.output_description if problem else '' }}</textarea>
-
-    <div class="editor-note">
-        <h4>지문 미리보기</h4>
-        <p class="hint">문제 설명/입력 설명/출력 설명의 줄바꿈과 MathJax 렌더링을 저장 전에 확인합니다.</p>
-        <div class="preview-grid">
-            <div><h4>문제 설명</h4><div id="description-preview" class="rich-text math-content preview-box"></div></div>
-            <div><h4>입력 설명</h4><div id="input-description-preview" class="rich-text math-content preview-box"></div></div>
-            <div><h4>출력 설명</h4><div id="output-description-preview" class="rich-text math-content preview-box"></div></div>
-        </div>
-    </div>
+<label>문제 설명</label><textarea data-write name="description" required>{{ problem.description if problem else '' }}</textarea>
+    <label>입력 설명</label><textarea data-write name="input_description" required>{{ problem.input_description if problem else '' }}</textarea>
+    <label>출력 설명</label><textarea data-write name="output_description" required>{{ problem.output_description if problem else '' }}</textarea>
 
     <div class="editor-note">
         <h4>노트 작성</h4>
         <p class="hint">문제와 직접 관련은 없지만, 출제자가 풀이자에게 전하고 싶은 말을 적습니다. 여러 개를 작성하려면 줄 하나에 --- 를 넣어 구분합니다.</p>
         <label>노트</label>
-        <textarea name="notes_text" placeholder="예: 재미있게 풀어보세요.
+        <textarea data-write name="notes_text" placeholder="예: 재미있게 풀어보세요.
 ---
 이 문제는 수업 예제로 제작되었습니다.">{{ notes_text if notes_text is defined else '' }}</textarea>
     </div>
@@ -93,7 +83,7 @@
         <h4>힌트 작성</h4>
         <p class="hint">문제 풀이에 도움이 되는 힌트를 적습니다. 여러 개를 작성하려면 줄 하나에 --- 를 넣어 구분합니다.</p>
         <label>힌트</label>
-        <textarea name="hints_text" placeholder="예: 입력 범위를 먼저 확인해보세요.
+        <textarea data-write name="hints_text" placeholder="예: 입력 범위를 먼저 확인해보세요.
 ---
 정렬을 사용하면 더 쉽게 풀 수 있습니다.">{{ hints_text if hints_text is defined else '' }}</textarea>
     </div>
@@ -213,5 +203,5 @@
 </section>
 {% endif %}
 </div>
-<script src="/static/problem-preview.js"></script>
+
 {% endblock %}

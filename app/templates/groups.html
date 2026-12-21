@@ -26,7 +26,7 @@
                 <small>{{ '비공개' if not group.is_public else '공개' }} · #{{ group.id }}</small>
             </div>
             <h2><a href="/groups/{{ group.id }}">{{ group.name }}</a></h2>
-            <p>{{ group.description|striptags|truncate(120) if group.description else ('담당자 ' if school else '소유자 ') ~ display_username(group.owner) }}</p>
+            <p>{{ group.description|md_summary|striptags|truncate(120) if group.description else ('담당자 ' if school else '소유자 ') ~ display_username(group.owner) }}</p>
             <div class="g-line">
                 <span>회원 {{ count_active_group_members(group) }}명{% if group.id in active_group_ids %} · 대회 진행 중{% endif %}</span>
                 {% if user and (user.is_admin or roles.get(group.id) in ('owner','admin')) %}

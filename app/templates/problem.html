@@ -8,6 +8,8 @@
     <a class="sel" href="#statement">문제</a>
     <a href="#submit">제출</a>
     {% if not contest and not practice %}
+    {% if user and problem.is_public and not problem.is_contest_only %}<a href="/study?problem={{ problem.id }}">문제집에 추가</a>{% endif %}
+    {% if problem.is_public and not problem.is_contest_only %}<a href="/boards/question?problem={{ problem.id }}">질문</a>{% endif %}
     <a href="/submissions?problem_id={{ problem.id }}">채점 현황</a>
     {% if user %}<a href="/my-submissions?problem_id={{ problem.id }}">내 제출</a>{% endif %}
     {% endif %}

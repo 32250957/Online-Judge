@@ -13,6 +13,8 @@
         <label class="remember"><input type="checkbox" name="remember_me" value="1"> 로그인 상태 유지</label>
         <button class="btn primary" type="submit">로그인</button>
     </form>
+    {% if request.query_params.get('updated') %}<p role="status">변경이 완료됐어요. 다시 로그인해 주세요.</p>{% endif %}
+    <p><a href="/account/reset">비밀번호를 잊으셨나요?</a></p>
     처음 방문했나요? <a href="/register">회원가입</a>
 </section>
 {% endblock %}

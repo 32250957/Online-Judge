@@ -70,3 +70,19 @@ def test_isolate_uses_trusted_metadata_and_distinguishes_oom(tmp_path, monkeypat
     assert not result.timed_out
     assert result.memory_kb == 8192
     assert result.runtime_ms == 17
+
+
+def test_classroom_batch_sizes(monkeypatch, capsys):
+    from tools import benchmark_judge as tool
+    calls = []
+
+    def measure(root, backend, count, workers, box):
+        assert (Path(root) / "problems/1/tests/8.out").read_text() == "9\n"
+        calls.append((backend, count, workers, box))
+        return 2, 1, .5, 1.5
+
+    monkeypatch.setattr(tool, "benchmark", measure)
+    monkeypatch.setattr(sys, "argv", ["benchmark_judge", "--classroom", "--workers", "1"])
+    tool.main()
+    assert calls == [("isolate", n, 1, 20) for n in (10, 30, 50)]
+    assert "25.00" in capsys.readouterr().out

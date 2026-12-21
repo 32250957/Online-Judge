@@ -28,6 +28,12 @@
 {% endif %}
 <section class="box">
     <h3>제출 코드</h3>
+    {% if user and user.id == submission.user_id and not submission.contest_id and not submission.practice_id
+          and submission.problem.is_public and not submission.problem.is_contest_only
+          and not submission.problem.force_private_submission and submission.visibility == 'public'
+          and submission.judge_status == 'DONE' %}
+        <a class="btn" href="/boards/question?problem={{ submission.problem_id }}&amp;submission={{ submission.id }}">이 제출로 질문하기</a>
+    {% endif %}
     {% if code_visible %}
         <pre>{{ submission.code }}</pre>
     {% else %}

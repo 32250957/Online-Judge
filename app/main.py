@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 from typing import Optional
 from markupsafe import Markup, escape
 
-from fastapi import FastAPI, Depends, Request, Form, HTTPException, UploadFile, File, Query
+from fastapi import BackgroundTasks, FastAPI, Depends, Request, Form, HTTPException, UploadFile, File, Query
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
@@ -32,8 +32,9 @@ from app.schema import ensure_postgresql_schema, repair_serial_sequences
 from app.time_utils import local_to_utc, utc_naive
 from app.models import User, AlgorithmTag, Problem, ProblemExample, ProblemNote, ProblemHint, Submission, Contest, ContestProblem, ContestQuestion, Group, GroupMember, Message, GroupJoinRequest, GroupProblemSet, GroupContest, GroupPractice, GroupProblemSetProblem, GroupPracticeProblem, JudgeJob, JudgeLog, AuditLog, ContestEditorial, BoardPost, BoardComment, ProfileAsset
 from app.security import hash_password, password_hash_needs_upgrade, verify_password
-from app.models import SiteAppearance, SignupChallenge
-from app import signup
+from app.models import SiteAppearance, SignupChallenge, StudyEntry
+from app import signup, authoring
+from tools.oj_ops import latest_automatic
 from sqlalchemy.exc import IntegrityError
 from app.site_appearance import (
     THEMES, COLOR_MODES, appearance_snapshot, appearance_form,
@@ -72,7 +73,7 @@ BACKUP_MODEL_LIST = [
     User, AlgorithmTag, Problem, ProblemExample, ProblemNote, ProblemHint, Contest, ContestProblem,
     ContestEditorial, Submission, ContestQuestion, Group, GroupMember, GroupJoinRequest,
     GroupProblemSet, GroupProblemSetProblem, GroupPractice, GroupPracticeProblem,
-    GroupContest, JudgeJob, JudgeLog, AuditLog, BoardPost, BoardComment, ProfileAsset, Message, SiteAppearance,
+    GroupContest, JudgeJob, JudgeLog, AuditLog, BoardPost, BoardComment, ProfileAsset, Message, SiteAppearance, StudyEntry,
 ]
 BACKUP_RESTORE_CONFIRM_TEXT = "복구합니다"
 ACTIVE_VISITORS: dict[str, float] = {}
@@ -831,6 +832,7 @@ def delete_user_account(db: Session, target: User) -> None:
     target.full_name = ""
     target.student_id = ""
     db.query(GroupJoinRequest).filter(GroupJoinRequest.user_id == target.id).delete(synchronize_session=False)
+    db.query(StudyEntry).filter_by(user_id=target.id).delete(synchronize_session=False)
     db.query(Message).filter(Message.user_id == target.id).delete(synchronize_session=False)
 
 
@@ -903,6 +905,8 @@ def rich_text(value):
     HTML is escaped, so users can write text and LaTeX formulas without enabling
     arbitrary HTML/script injection.
     """
+    if value and value.startswith(authoring.MARK):
+        return authoring.render(value)
     escaped = escape(value or "")
     rendered = str(escaped).replace("\n", "<br>\n")
     return Markup(f'<div class="rich-text math-content">{rendered}</div>')
@@ -910,6 +914,8 @@ def rich_text(value):
 
 def statement_text(value):
     """Center standalone inline math without changing prose, math syntax or escaping."""
+    if value and value.startswith(authoring.MARK):
+        return authoring.render(value)
     lines = []
     for line in (value or "").splitlines():
         text = escape(line)
@@ -919,6 +925,7 @@ def statement_text(value):
     return Markup('<div class="rich-text math-content">{}</div>').format(Markup("<br>\n").join(lines))
 
 
+templates.env.filters["md_summary"] = authoring.summary
 templates.env.filters["statement_text"] = statement_text
 templates.env.filters["rich_text"] = rich_text
 templates.env.globals["language_label"] = language_label
@@ -1189,7 +1196,8 @@ def get_current_user(request: Request, db: Session):
         request.session.clear()
         return None
     user = db.query(User).filter(User.id == user_id).first()
-    if user and getattr(user, "is_deleted", False):
+    if not user or user.is_deleted or not secrets.compare_digest(
+            request.session.get("credential", ""), signup.credential(user)):
         request.session.clear()
         return None
     return cleanup_expired_submit_ban(user, db)
@@ -2736,7 +2744,7 @@ def home_recent_submission_logs(db: Session, user: Optional[User] = None, limit:
 
 
 def problem_statement_excerpt(problem: Problem, max_length: int = 180) -> str:
-    text = problem.description or ""
+    text = authoring.summary(problem.description) or ""
     text = re.sub(r"<[^>]+>", " ", text)
     text = html.unescape(text)
     text = re.sub(r"\s+", " ", text).strip()
@@ -2992,6 +3000,63 @@ def catalog_stats(db: Session) -> dict[int, dict]:
     }
 
 
+@app.get("/study")
+def study(request: Request, problem: int = Query(0, ge=0, le=2147483647), shelf: str = "",
+          db: Session = Depends(get_db)):
+    user = require_login(request, db)
+    saved = db.query(StudyEntry, Problem).join(Problem).filter(
+        StudyEntry.user_id == user.id, Problem.is_public.is_(True), Problem.is_contest_only.is_(False)
+    ).order_by(StudyEntry.shelf, Problem.id).all()
+    attempts = regular_submissions(db.query(
+        Submission.problem_id, func.max(Submission.id),
+        func.max(case((Submission.result == "AC", 1), else_=0)),
+    )).filter(Submission.user_id == user.id).group_by(Submission.problem_id).all()
+    solved = {pid for pid, _, ac in attempts if ac}
+    latest = {pid: sid for pid, sid, ac in attempts if not ac}
+    review = db.query(Problem).filter(Problem.id.in_(latest.keys())).all() if latest else []
+    review.sort(key=lambda p: latest[p.id], reverse=True)
+    selected = db.query(Problem).filter_by(id=problem, is_public=True, is_contest_only=False).first() if problem else None
+    if problem and not selected:
+        raise HTTPException(404)
+    shelves = sorted({entry.shelf for entry, _ in saved})
+    return templates.TemplateResponse("study.html", {
+        "request": request, "user": user, "selected": selected, "shelves": shelves, "shelf": shelf,
+        "saved": [(e, p) for e, p in saved if not shelf or e.shelf == shelf],
+        "solved": solved, "review": review, "latest": latest,
+    }, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/study")
+def save_study(request: Request, problem_id: int = Form(..., ge=1, le=2147483647),
+               shelf: str = Form(..., max_length=50), memo: str = Form("", max_length=4000),
+               action: str = Form("add"), db: Session = Depends(get_db)):
+    user = require_login(request, db)
+    shelf = shelf.strip()
+    if not shelf or action not in {"add", "remove", "save"}:
+        raise HTTPException(400, "문제집 이름과 작업을 확인하세요.")
+    if not db.query(Problem).filter_by(id=problem_id, is_public=True, is_contest_only=False).first():
+        raise HTTPException(404)
+    entry = db.get(StudyEntry, (user.id, problem_id, shelf))
+    if action == "remove":
+        if entry:
+            db.delete(entry)
+    elif entry:
+        if action == "save":
+            entry.memo = memo
+        else:
+            raise HTTPException(409, "이미 이 문제집에 있는 문제입니다. 기존 메모에서 수정해 주세요.")
+    elif action == "add":
+        db.add(StudyEntry(user_id=user.id, problem_id=problem_id, shelf=shelf, memo=memo))
+    else:
+        raise HTTPException(404)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "이미 등록했거나 삭제된 문제입니다.")
+    return RedirectResponse("/study" if action == "remove" else "/study?" + urlencode({"shelf": shelf}), 303)
+
+
 @app.get("/problems", response_class=HTMLResponse)
 def index(request: Request, q: str = "", difficulty: str = "", tag: str = "", db: Session = Depends(get_db)):
     user = get_current_user(request, db)
@@ -3064,20 +3129,108 @@ def boards_redirect():
     return RedirectResponse(url="/boards/all", status_code=303)
 
 
+def question_context(db, post, user):
+    if post.board_type != "question" or not post.related_problem_id:
+        return {}
+    problem = db.query(Problem).filter_by(id=post.related_problem_id, is_public=True, is_contest_only=False).first()
+    if not problem:
+        return {}
+    submission = public_question_submission(db, post.author_id, problem.id, post.related_submission_id)
+    return {"linked_problem": problem, "linked_submission": submission if user else None}
+
+
+def public_question_submission(db, author_id, problem_id, submission_id):
+    if not submission_id:
+        return None
+    return db.query(Submission).join(Problem).filter(
+        Submission.id == submission_id, Submission.problem_id == problem_id,
+        Submission.user_id == author_id, Submission.contest_id.is_(None), Submission.practice_id.is_(None),
+        Submission.visibility == "public", Submission.judge_status == "DONE",
+        Problem.is_public.is_(True), Problem.is_contest_only.is_(False),
+        Problem.force_private_submission.is_(False),
+    ).first()
+
+
+def set_question_links(db, post, user, problem_number, submission_number):
+    if post.board_type != "question":
+        post.related_problem_id = post.related_submission_id = post.accepted_comment_id = None
+        return
+    if post.author_id != user.id:
+        return
+    def number(value):
+        if not value.strip():
+            return None
+        if not re.fullmatch(r"[1-9][0-9]{0,8}", value.strip()):
+            raise HTTPException(400, "번호를 확인해 주세요.")
+        return int(value)
+
+    pid, sid = number(problem_number), number(submission_number)
+    if pid and not db.query(Problem).filter_by(id=pid, is_public=True, is_contest_only=False).first():
+        raise HTTPException(400, "공개된 일반 문제만 연결할 수 있습니다.")
+    if sid and not public_question_submission(db, user.id, pid, sid):
+        raise HTTPException(400, "해당 문제에 공개로 제출한 내 일반 제출만 연결할 수 있습니다.")
+    if (pid, sid) != (post.related_problem_id, post.related_submission_id):
+        post.accepted_comment_id = None
+    post.related_problem_id, post.related_submission_id = pid, sid
+
+
+@app.post("/boards/posts/{post_id}/answer")
+def choose_answer(post_id: int, request: Request, comment_id: int = Form(...), db: Session = Depends(get_db)):
+    user = require_login(request, db)
+    post = db.query(BoardPost).filter_by(id=post_id, board_type="question", author_id=user.id).with_for_update().first()
+    if not post:
+        raise HTTPException(403)
+    url = f"/boards/posts/{post.id}"
+    if post.board_scope == "group":
+        group = db.get(Group, post.group_id)
+        if not group or not (is_group_member(user, group) or user_can_manage_group(user, group)):
+            raise HTTPException(403)
+        url = f"/groups/{group.id}/board/{post.id}"
+    if comment_id:
+        answer = db.query(BoardComment).filter_by(id=comment_id, post_id=post.id).first()
+        if not answer or answer.author_id == user.id:
+            raise HTTPException(400, "다른 회원이 이 질문에 남긴 답변을 선택하세요.")
+    post.accepted_comment_id = comment_id or None
+    db.commit()
+    return RedirectResponse(url, status_code=303)
+
+
+@app.post("/writing/preview", response_class=HTMLResponse)
+def preview_writing(request: Request, source: str = Form(""), blocks: bool = Form(False),
+                    statement: bool = Form(False), db: Session = Depends(get_db)):
+    require_login(request, db)
+    if len(source) > authoring.LIMIT:
+        raise HTTPException(413)
+    render = statement_text if statement else rich_text
+    parts = split_blocks(source) if blocks else [source]
+    return HTMLResponse("<hr>".join(str(render(part)) for part in parts),
+                        headers={"Cache-Control": "no-store"})
+
+
 @app.get("/boards/{board_type}", response_class=HTMLResponse)
-def board_list(board_type: str, request: Request, db: Session = Depends(get_db)):
+def board_list(board_type: str, request: Request, problem: str = "", unanswered: bool = False, db: Session = Depends(get_db)):
     user = get_current_user(request, db)
     board_type = normalize_board_type(board_type, allow_all=True)
     query = db.query(BoardPost).filter(BoardPost.board_scope == "site")
     if board_type != "all":
         query = query.filter(BoardPost.board_type == board_type)
+    problem = int(problem) if re.fullmatch(r"[1-9][0-9]{0,8}", problem) else 0
+    if board_type == "question":
+        if problem:
+            query = query.filter(BoardPost.related_problem_id == problem)
+        if unanswered:
+            query = query.filter(BoardPost.accepted_comment_id.is_(None))
+    suggested = request.query_params.get("submission", "")
+    linked = None
+    if board_type == "question" and user and problem and re.fullmatch(r"[1-9][0-9]{0,8}", suggested):
+        linked = public_question_submission(db, user.id, problem, int(suggested))
     posts = query.order_by(BoardPost.is_pinned.desc(), BoardPost.id.desc()).all()
     can_write = user is not None and board_type != "all" and (board_type != "notice" or user.is_admin)
-    return templates.TemplateResponse("board_list.html", {"request": request, "user": user, "board_type": board_type, "board_name": BOARD_TYPES[board_type], "posts": posts, "can_write": can_write, "board_types": BOARD_TYPES})
+    return templates.TemplateResponse("board_list.html", {"request": request, "user": user, "board_type": board_type, "board_name": BOARD_TYPES[board_type], "posts": posts, "problem_filter": problem, "suggested": linked, "unanswered": unanswered, "can_write": can_write, "board_types": BOARD_TYPES})
 
 
 @app.post("/boards/{board_type}/new")
-def create_board_post(board_type: str, request: Request, title: str = Form(...), content: str = Form(""), is_pinned: str | None = Form(None), db: Session = Depends(get_db)):
+def create_board_post(board_type: str, request: Request, title: str = Form(...), content: str = Form(""), is_pinned: str | None = Form(None), problem_number: str = Form(""), submission_number: str = Form(""), db: Session = Depends(get_db)):
     user = require_login(request, db)
     board_type = normalize_board_type(board_type)
     if board_type == "all":
@@ -3086,6 +3239,7 @@ def create_board_post(board_type: str, request: Request, title: str = Form(...),
         raise HTTPException(status_code=403, detail="공지사항은 관리자만 작성할 수 있습니다.")
     post = BoardPost(board_scope="site", board_type=board_type, display_number=next_board_post_display_number(db, board_scope="site"), author_id=user.id, title=title.strip()[:200], content=content, is_pinned=(is_pinned == "on" and user.is_admin))
     db.add(post)
+    set_question_links(db, post, user, problem_number, submission_number)
     db.commit()
     return RedirectResponse(url=f"/boards/posts/{post.id}", status_code=303)
 
@@ -3097,11 +3251,11 @@ def board_post_detail(post_id: int, request: Request, db: Session = Depends(get_
     if post is None:
         raise HTTPException(status_code=404, detail="Post not found")
     comments = db.query(BoardComment).filter(BoardComment.post_id == post.id).order_by(BoardComment.id.asc()).all()
-    return templates.TemplateResponse("board_post.html", {"request": request, "user": user, "post": post, "board_name": BOARD_TYPES.get(post.board_type, post.board_type), "can_manage_post": can_manage_board_post(user, post), "comments": comments})
+    return templates.TemplateResponse("board_post.html", {"request": request, "user": user, "post": post, "board_name": BOARD_TYPES.get(post.board_type, post.board_type), "can_manage_post": can_manage_board_post(user, post), "comments": comments, **question_context(db, post, user)})
 
 
 @app.post("/boards/posts/{post_id}/edit")
-def edit_board_post(post_id: int, request: Request, title: str = Form(...), content: str = Form(""), is_pinned: str | None = Form(None), db: Session = Depends(get_db)):
+def edit_board_post(post_id: int, request: Request, title: str = Form(...), content: str = Form(""), is_pinned: str | None = Form(None), problem_number: str = Form(""), submission_number: str = Form(""), db: Session = Depends(get_db)):
     user = require_login(request, db)
     post = db.query(BoardPost).filter(BoardPost.id == post_id, BoardPost.board_scope == "site").first()
     if post is None:
@@ -3114,6 +3268,7 @@ def edit_board_post(post_id: int, request: Request, title: str = Form(...), cont
     post.content = content
     if user.is_admin:
         post.is_pinned = is_pinned == "on"
+    set_question_links(db, post, user, problem_number, submission_number)
     db.commit()
     return RedirectResponse(url=f"/boards/posts/{post.id}", status_code=303)
 
@@ -3152,11 +3307,13 @@ def delete_board_comment(post_id: int, comment_id: int, request: Request, db: Se
     comment = db.query(BoardComment).filter(BoardComment.id == comment_id, BoardComment.post_id == post_id).first()
     if comment is None:
         raise HTTPException(status_code=404, detail="Comment not found")
-    post = db.query(BoardPost).filter(BoardPost.id == post_id, BoardPost.board_scope == "site").first()
+    post = db.query(BoardPost).filter(BoardPost.id == post_id, BoardPost.board_scope == "site").with_for_update().first()
     if post is None:
         raise HTTPException(status_code=404, detail="Post not found")
     if not (user.is_admin or comment.author_id == user.id):
         raise HTTPException(status_code=403, detail="Permission denied")
+    if post.accepted_comment_id == comment.id:
+        post.accepted_comment_id = None
     db.delete(comment)
     db.commit()
     return RedirectResponse(url=f"/boards/posts/{post_id}", status_code=303)
@@ -3304,6 +3461,7 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
     request.session[CSRF_SESSION_KEY] = old_csrf_token or secrets.token_urlsafe(32)
     request.session[ACTIVE_VISITOR_SESSION_KEY] = old_active_visitor_id or secrets.token_urlsafe(16)
     request.session["user_id"] = user.id
+    request.session["credential"] = signup.credential(user)
     request.session["username"] = user.username
     request.session["is_admin"] = user.is_admin
     request.session["remember_me"] = bool(remember_me)
@@ -3314,6 +3472,102 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
     if getattr(user, "must_change_password", False):
         return RedirectResponse(url="/change-password", status_code=303)
     return RedirectResponse(url="/", status_code=303)
+
+
+def account_page(request, user=None, **state):
+    return templates.TemplateResponse("account.html", {
+        "request": request, "user": user, "eligible": signup.verified_account(user), **state},
+        headers={"Cache-Control": "no-store"})
+
+
+def send_reset_code(username, recipient, source):
+    # Do not hold up the HTTP response for an account lookup or SMTP.
+    with SessionLocal() as db:
+        target = db.query(User).filter_by(username=username, email=recipient).first()
+        if signup.verified_account(target):
+            try:
+                signup.issue(db, recipient, source, "reset", utc_now(), binding=signup.credential(target))
+            except signup.DeliveryError:
+                return
+
+
+@app.get("/account/reset")
+def reset_page(request: Request, db: Session = Depends(get_db)):
+    if get_current_user(request, db):
+        return RedirectResponse("/account/email", 303)
+    return account_page(request)
+
+
+@app.post("/account/reset")
+def reset_password(request: Request, tasks: BackgroundTasks, username: str = Form(...), email: str = Form(...),
+                   action: str = Form(...), code: str = Form(""), new_password: str = Form(""),
+                   confirm: str = Form(""), db: Session = Depends(get_db)):
+    if get_current_user(request, db):
+        raise HTTPException(403)
+    recipient = signup.address(email)
+    if not recipient or len(username) > 50:
+        return account_page(request, error="아이디와 이메일 형식을 확인해 주세요.")
+    state = dict(username=username, email=recipient, finish=True)
+    if action == "send":
+        tasks.add_task(send_reset_code, username, recipient, request.client.host if request.client else "")
+        return account_page(request, **state)
+    error = validate_password_value(new_password)
+    if error or new_password != confirm:
+        return account_page(request, error=error or "비밀번호가 일치하지 않습니다.", **state)
+    target = db.query(User).filter_by(username=username, email=recipient).with_for_update().first()
+    if (action != "confirm" or not signup.verified_account(target) or not signup.consume(
+            db, recipient, "reset", code, utc_now(), binding=signup.credential(target))):
+        return account_page(request, error="계정 정보와 인증번호를 확인하거나 다시 요청해 주세요.", **state)
+    target.password_hash = hash_password(new_password)
+    audit_log(db, request, target, "password_recovered", "user", target.id, "이메일 인증 후 비밀번호 재설정")
+    db.commit()
+    request.session.clear()
+    return RedirectResponse("/login?updated=1", 303)
+
+
+@app.get("/account/email")
+def email_page(request: Request, db: Session = Depends(get_db)):
+    return account_page(request, require_login(request, db))
+
+
+@app.post("/account/email")
+def change_email(request: Request, action: str = Form(...), email: str = Form(...),
+                 password: str = Form(...), code: str = Form(""), db: Session = Depends(get_db)):
+    user = require_login(request, db)
+    if not signup.verified_account(user):
+        raise HTTPException(403)
+    recipient = signup.address(email)
+    if not recipient or recipient == user.email:
+        return account_page(request, user, error="새 이메일 주소를 확인해 주세요.")
+    if action == "confirm":
+        db.refresh(user, with_for_update=True)
+    if (not signup.verified_account(user) or signup.credential(user) != request.session["credential"]
+            or not verify_password(password, user.password_hash)):
+        return account_page(request, user, error="현재 비밀번호를 확인해 주세요.")
+    binding = signup.credential(user)
+    if action == "send":
+        try:
+            if signup.issue(db, recipient, request.client.host if request.client else "",
+                            "change_email", utc_now(), binding=binding):
+                return account_page(request, user, email=recipient, finish=True)
+        except signup.DeliveryError:
+            pass
+        return account_page(request, user, error="인증번호를 보내지 못했어요. 잠시 후 다시 시도해 주세요.")
+    if action != "confirm" or not signup.consume(db, recipient, "change_email", code, utc_now(), binding=binding):
+        return account_page(request, user, email=recipient, finish=True, error="인증번호가 잘못됐거나 만료됐어요.")
+    if db.query(User).filter(func.lower(User.email) == recipient).first():
+        db.commit()
+        return account_page(request, user, error="이미 사용 중인 이메일입니다.")
+    user.email, user.email_verified_at = recipient, utc_now()
+    user.password_hash = hash_password(password)  # Rotate the session binding even on a later change back.
+    audit_log(db, request, user, "email_changed", "user", user.id, "인증 이메일 변경")
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return account_page(request, user, error="이미 사용 중인 이메일입니다.")
+    request.session.clear()
+    return RedirectResponse("/login?updated=1", 303)
 
 
 @app.get("/change-password", response_class=HTMLResponse)
@@ -3340,6 +3594,7 @@ def change_password(request: Request, current_password: str = Form(""), new_pass
         user.policy_accepted_at = utc_now()
     user.password_hash = hash_password(new_password)
     user.must_change_password = False
+    request.session["credential"] = signup.credential(user)
     db.commit()
     return RedirectResponse(url="/", status_code=303)
 
@@ -4457,6 +4712,8 @@ def collect_system_checks(db: Session) -> dict:
     active_worker_count = _active_worker_count(db)
     operational_checks = {
         "db_connection": "OK",
+        "automatic_backup": latest_automatic(BACKUP_DIR),
+        "free_mib": shutil.disk_usage(Path.cwd()).free // 1024**2,
         "problems_dir_exists": Path("problems").exists(),
         "active_worker_count": active_worker_count,
         "queued_jobs": queued_jobs,
@@ -4644,8 +4901,8 @@ def restore_backup_zip(db: Session, backup_bytes: bytes, *, progress=None) -> No
                 continue
             model = model_by_table[table.name]
             table_path = f"db/{table.name}.json"
-            # Backups predating site themes restore to the original design.
-            if table.name == SiteAppearance.__tablename__ and table_path not in zf.namelist():
+            # Older archives omit optional tables added later.
+            if table.name in {SiteAppearance.__tablename__, StudyEntry.__tablename__} and table_path not in zf.namelist():
                 restored[table.name] = []
                 continue
             if progress:
@@ -6007,6 +6264,27 @@ def select_home_practice(group_id: int, request: Request, practice_id: int = For
 
 
 
+@app.post("/groups/{group_id}/practices/{practice_id}/feedback")
+def practice_feedback(group_id: int, practice_id: int, request: Request, student: int = Form(...),
+                      content: str = Form(..., max_length=32000), db: Session = Depends(get_db)):
+    user = require_login(request, db)
+    group = db.get(Group, group_id)
+    if not can_manage_school_group_members(user, group, db):
+        raise HTTPException(403)
+    practice = db.query(GroupPractice).filter_by(id=practice_id, group_id=group.id).first()
+    recipient = db.query(User).join(GroupMember, GroupMember.user_id == User.id).filter(
+        GroupMember.group_id == group.id, User.id == student, User.is_deleted.is_(False)).first()
+    if not practice or not recipient or user.id == student:
+        raise HTTPException(404)
+    if not content.removeprefix(authoring.MARK).strip():
+        raise HTTPException(400, "피드백을 입력하세요.")
+    title = f"[과제 피드백] {group.name} · {practice.title} · {user.username}"
+    create_message(db, student, title[:200], content, "feedback", related_group_id=group.id)
+    audit_log(db, request, user, "practice_feedback", "practice", practice.id, f"수신 회원 번호 {student}")
+    db.commit()
+    return RedirectResponse(f"/groups/{group.id}/practices/{practice.id}?sent=1#feedback", 303)
+
+
 @app.get("/groups/{group_id}/practices/{practice_id}", response_class=HTMLResponse)
 def group_practice_detail(group_id: int, practice_id: int, request: Request, db: Session = Depends(get_db)):
     user = get_current_user(request, db)
@@ -6029,6 +6307,7 @@ def group_practice_detail(group_id: int, practice_id: int, request: Request, db:
         "school": is_approved_school_group(group),
         "items": items,
         "board": board,
+        "can_feedback": can_manage_school_group_members(user, group, db),
         "progress_rows": progress_rows,
         "can_manage": can_manage,
         "practice_is_closed": group_practice_is_closed,
@@ -6037,7 +6316,7 @@ def group_practice_detail(group_id: int, practice_id: int, request: Request, db:
 
 
 @app.post("/groups/{group_id}/board/new")
-def create_group_board_post(group_id: int, request: Request, board_type: str = Form("general"), title: str = Form(...), content: str = Form(""), is_pinned: str | None = Form(None), db: Session = Depends(get_db)):
+def create_group_board_post(group_id: int, request: Request, board_type: str = Form("general"), title: str = Form(...), content: str = Form(""), is_pinned: str | None = Form(None), problem_number: str = Form(""), submission_number: str = Form(""), db: Session = Depends(get_db)):
     user = require_login(request, db)
     group = db.query(Group).filter(Group.id == group_id).first()
     if group is None:
@@ -6049,6 +6328,7 @@ def create_group_board_post(group_id: int, request: Request, board_type: str = F
         raise HTTPException(status_code=403, detail="그룹 공지는 그룹 관리자 이상만 작성할 수 있습니다.")
     post = BoardPost(board_scope="group", board_type=board_type, display_number=next_board_post_display_number(db, board_scope="group", group_id=group.id), group_id=group.id, author_id=user.id, title=title.strip()[:200], content=content, is_pinned=(is_pinned == "on" and user_can_manage_group(user, group)))
     db.add(post)
+    set_question_links(db, post, user, problem_number, submission_number)
     db.commit()
     return RedirectResponse(url=f"/groups/{group.id}/board/{post.id}", status_code=303)
 
@@ -6100,11 +6380,11 @@ def group_board_post_detail(group_id: int, post_id: int, request: Request, db: S
     if post is None:
         raise HTTPException(status_code=404, detail="Post not found")
     comments = db.query(BoardComment).filter(BoardComment.post_id == post.id).order_by(BoardComment.id.asc()).all()
-    return templates.TemplateResponse("group_board_post.html", {"request": request, "user": user, "group": group, "post": post, "board_name": GROUP_BOARD_TYPES.get(post.board_type, post.board_type), "can_manage_post": can_manage_group_board_post(user, group, post), "can_pin_post": user_can_manage_group(user, group), "comments": comments})
+    return templates.TemplateResponse("group_board_post.html", {"request": request, "user": user, "group": group, "post": post, "board_name": GROUP_BOARD_TYPES.get(post.board_type, post.board_type), "can_manage_post": can_manage_group_board_post(user, group, post), "can_pin_post": user_can_manage_group(user, group), "comments": comments, **question_context(db, post, user)})
 
 
 @app.post("/groups/{group_id}/board/{post_id}/edit")
-def edit_group_board_post(group_id: int, post_id: int, request: Request, board_type: str = Form("general"), title: str = Form(...), content: str = Form(""), is_pinned: str | None = Form(None), db: Session = Depends(get_db)):
+def edit_group_board_post(group_id: int, post_id: int, request: Request, board_type: str = Form("general"), title: str = Form(...), content: str = Form(""), is_pinned: str | None = Form(None), problem_number: str = Form(""), submission_number: str = Form(""), db: Session = Depends(get_db)):
     user = require_login(request, db)
     group = db.query(Group).filter(Group.id == group_id).first()
     if group is None:
@@ -6122,6 +6402,7 @@ def edit_group_board_post(group_id: int, post_id: int, request: Request, board_t
     post.content = content
     if user_can_manage_group(user, group):
         post.is_pinned = is_pinned == "on"
+    set_question_links(db, post, user, problem_number, submission_number)
     db.commit()
     return RedirectResponse(url=f"/groups/{group.id}/board/{post.id}", status_code=303)
 
@@ -6167,11 +6448,16 @@ def delete_group_board_comment(group_id: int, post_id: int, comment_id: int, req
     group = db.query(Group).filter(Group.id == group_id).first()
     if group is None:
         raise HTTPException(status_code=404, detail="Group not found")
+    post = db.query(BoardPost).filter_by(id=post_id, board_scope="group", group_id=group_id).with_for_update().first()
+    if not post or not (is_group_member(user, group) or user_can_manage_group(user, group)):
+        raise HTTPException(404)
     comment = db.query(BoardComment).filter(BoardComment.id == comment_id, BoardComment.post_id == post_id).first()
     if comment is None:
         raise HTTPException(status_code=404, detail="Comment not found")
     if not (user.is_admin or user_can_manage_group(user, group) or comment.author_id == user.id):
         raise HTTPException(status_code=403, detail="Permission denied")
+    if post.accepted_comment_id == comment.id:
+        post.accepted_comment_id = None
     db.delete(comment)
     db.commit()
     return RedirectResponse(url=f"/groups/{group.id}/board/{post_id}", status_code=303)

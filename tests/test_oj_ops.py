@@ -51,6 +51,8 @@ def test_legacy_admin_zip_first_import(db, app_main):
     with zipfile.ZipFile(data, "w") as z:
         z.writestr("manifest.json", json.dumps({"type": "online_judge_full_backup"}))
         for model in app_main.BACKUP_MODEL_LIST:
+            if model is app_main.StudyEntry:
+                continue  # Legacy archives predate personal study lists.
             rows = []
             if model is User:
                 rows = [dict(id=1, username="owner", password_hash="unused", is_admin=True)]
@@ -200,3 +202,15 @@ def test_live_worker_status_and_public_home(db, app_main):
         queue = client.get(url).json()["queue"]
         assert queue["active_workers"] == 2 and queue["healthy"]
         assert "worker-A" not in str(queue)
+
+
+def test_freshness_and_latest_checksum(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    _fake_dump(tmp_path, monkeypatch)
+    backups = tmp_path / "backups"
+    assert ops.latest_automatic(backups)["state"] == "missing"
+    folder = ops.snapshot(tmp_path, automatic=True)
+    assert ops.latest_automatic(backups, verify_files=True)["state"] == "recent"
+    assert ops.latest_automatic(backups, now=datetime.now(timezone.utc)+timedelta(days=2))["state"] == "stale"
+    (folder / "database.dump").write_bytes(b"broken")
+    assert ops.latest_automatic(backups, verify_files=True)["state"] == "invalid"

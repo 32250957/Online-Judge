@@ -6,7 +6,7 @@
 {% macro posts(rows, empty) %}
     {% for post in rows %}
     <a class="g-post" href="{{ root }}/board/{{ post.id }}">
-        <strong>{{ post.title }}</strong><small>{{ (post.created_at|kst_time)[5:10] }}</small>
+        <strong>{% if post.accepted_comment_id %}<span class="answer-label">해결</span>{% endif %}{{ post.title }}</strong><small>{{ (post.created_at|kst_time)[5:10] }}</small>
     </a>
     {% else %}<p class="g-empty">{{ empty }}</p>{% endfor %}
 {% endmacro %}
@@ -127,7 +127,8 @@
             <summary>글쓰기</summary>
             <form action="{{ root }}/board/new" method="post">
                 <label>분류<select name="board_type">{% for key,label in GROUP_BOARD_WRITE_TYPES.items() if can_manage or key != 'notice' %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
-                <label>제목<input name="title" maxlength="200" required></label><label>내용<textarea name="content" required></textarea></label>
+                <label>제목<input name="title" maxlength="200" required></label>{% include 'partials/question_fields.html' %}
+                <label for="group-post-body">내용</label><textarea data-write id="group-post-body" name="content" required></textarea>
                 {% if can_manage %}<label><input type="checkbox" name="is_pinned"> 상단 고정</label>{% endif %}
                 <button>등록</button>
             </form>
@@ -137,7 +138,7 @@
         </div>
         {% for post in group_posts %}
         <a class="g-post" href="{{ root }}/board/{{ post.id }}"><span class="pill {{ 'violet' if post.is_pinned }}">{{ GROUP_BOARD_TYPES.get(post.board_type,post.board_type) }}</span>
-            <strong>{{ post.title }}</strong><small>{{ display_username(post.author) }} · {{ (post.created_at|kst_time)[:10] }}</small></a>
+            <strong>{% if post.accepted_comment_id %}<span class="answer-label">해결</span>{% endif %}{{ post.title }}</strong><small>{{ display_username(post.author) }} · {{ (post.created_at|kst_time)[:10] }}</small></a>
         {% else %}<p class="g-empty">아직 게시글이 없습니다.</p>{% endfor %}
     </div>
     {% else %}{% include "group_content.html" %}{% endif %}

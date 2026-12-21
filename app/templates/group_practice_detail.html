@@ -23,7 +23,7 @@
                 <summary>설정 수정</summary>
                 <form action="/groups/{{ group.id }}/practices/{{ practice.id }}/edit-description" method="post">
                     <label for="group_practice_detail-1">설명 수정</label>
-                    <textarea id="group_practice_detail-1" name="description" class="short-textarea">{{ practice.description }}</textarea>
+                    <textarea data-write id="group_practice_detail-1" name="description" class="short-textarea">{{ practice.description }}</textarea>
                     <button type="submit">저장</button>
                 </form>
                 {% if not practice_is_closed(practice) %}
@@ -94,6 +94,24 @@
     </section>
 
 
+    {% if can_feedback %}
+    <section class="card" id="feedback">
+        <h3>개별 과제 피드백</h3>
+        {% if request.query_params.get('sent') %}<p role="status" class="answer-label">메시지함으로 전달했어요.</p>{% endif %}
+        <form method="post" action="/groups/{{ group.id }}/practices/{{ practice.id }}/feedback">
+            <label for="student">받는 회원</label>
+            <select id="student" name="student" required>
+                <option value="">학생 선택</option>
+                {% for row in board if row.user.id != user.id and not row.user.is_deleted %}
+                <option value="{{ row.user.id }}">{{ display_username(row.user) }} · {{ row.solved_count }}/{{ items|length }} 해결</option>
+                {% endfor %}
+            </select>
+            <label for="feedback-body">선택한 회원에게만 보낼 내용</label>
+            <textarea data-write id="feedback-body" name="content" maxlength="32000" required></textarea>
+            <button class="btn primary">피드백 보내기</button>
+        </form>
+    </section>
+    {% endif %}
     {% if can_manage %}
     <section class="card">
         <h3>문제별 정답자 / 미해결자 / 미제출자</h3>
