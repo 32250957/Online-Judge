@@ -1,17 +1,17 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>점수표 - {{ contest.title }}</h2>
+<div class="rounds"><div class="round-top"><h1>점수표</h1><a href="/contests/{{ contest.id }}/manage?tab=operations">대회 관리 →</a></div><section class="card"><h2>{{ contest.title }}</h2>
 <p class="hint">순위 제외 문제는 점수 계산에서 제외됩니다. AC를 받은 문제는 해당 문제 배점만큼 반영됩니다.</p>
 <div class="inline-toolbar">
     {% if group_contest %}
-    <a class="button secondary" href="/groups/{{ group.id }}#contests">그룹으로 돌아가기</a>
+    <a class="button secondary" href="/groups/{{ group.id }}?tab=contests">그룹으로 돌아가기</a>
     <a class="button" href="/admin/group-contests/{{ group_contest.id }}/scores.csv">점수표 CSV</a>
     {% else %}
     <a class="button secondary" href="/contests/{{ contest.id }}">대회로 돌아가기</a>
     <a class="button" href="/admin/contests/{{ contest.id }}/scores.csv">점수표 CSV</a>
     {% endif %}
 </div>
-<table>
+<div class="round-table"><table>
     <thead>
         {% if rows %}
         <tr>{% for cell in rows[0] %}<th>{{ cell }}</th>{% endfor %}</tr>
@@ -24,5 +24,5 @@
         <tr><td colspan="10">아직 점수표에 표시할 제출이 없습니다.</td></tr>
         {% endfor %}
     </tbody>
-</table>
+</table></div></section></div>
 {% endblock %}

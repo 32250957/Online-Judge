@@ -1,211 +1,62 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="festival{% if banner_style == 'winter' %} snow{% elif banner_style == 'custom' %} custom-banner{% endif %}">
-    {% if banner_style == 'custom' %}
-    <img class="contest-cover" src="/contests/{{ contest.id }}/banner" alt="">
-    {% elif banner_style == 'winter' %}
-    <img class="winter" src="/static/winter.svg" alt="">
-    {% else %}{% include "partials/cubes.html" %}{% endif %}
-    <div class="intro">
-        <div class="kicker"><span class="pill">{{ phase_info.status }}</span>{% if not contest.is_public %}<span class="pill">비공개</span>{% endif %}{{ '시험/평가 모드' if contest.is_exam_mode else 'GOJ 대회' }}</div>
-        <h1>{{ contest.title }}</h1>
-        <p>{{ contest_period(contest) }}</p>
-        <p class="countdown" id="timer" data-start="{{ contest_start_ms }}" data-end="{{ contest_end_ms }}"
-            data-clock="{{ server_now_ms }}" data-ended="{{ 1 if contest.is_ended else 0 }}"></p>
+<div class="rounds">
+    <div class="round-top">
+        {% if group_contest and group_contest.group_id %}<a href="/groups/{{ group_contest.group_id }}?tab=contests">← 그룹 대회</a>{% else %}<a href="/contests">← 대회 목록</a>{% endif %}
+        {% if manager %}<a class="btn secondary" href="/contests/{{ contest.id }}/manage">대회 관리 →</a>{% endif %}
     </div>
-</section>
-{% if can_manage_contest %}
-{% if request.query_params.get('banner_saved') == '1' %}<p role="status" class="hint">배너 설정을 저장했습니다.</p>{% endif %}
-<details class="box banner-panel">
-    <summary>대회 배너 설정</summary>
-    <form action="/admin/contests/{{ contest.id }}/banner" method="post" enctype="multipart/form-data">
-        {% include "partials/banner_fields.html" %}
-        <button type="submit" class="btn primary">배너 저장</button>
-    </form>
-</details>
-{% endif %}
-<div class="box">
-    {{ contest.description|rich_text }}
-    <p class="hint">{{ phase_info.message }}</p>
-    {% if contest.is_exam_mode %}
-    <div class="notice-box exam-notice">
-        <b>시험/평가 모드 안내</b>
-        <p>제출 코드는 자동으로 비공개 처리됩니다. 순위표 공개 여부는 대회 설정에서 별도로 조정할 수 있으며, 질문 기능은 참가자도 사용할 수 있습니다.</p>
-        {% if contest_started and not contest_closed %}<p>시험이 시작된 뒤에는 문제 추가, 삭제, 순서 변경이 제한됩니다.</p>{% endif %}
+    {% include "partials/round_hero.html" %}
+    <div class="round-info card">
+        <div class="event-summary">
+            <h2>{{ '시험 안내' if contest.is_exam_mode else '대회 안내' }}</h2>
+            {{ contest.description|rich_text }}
+            {% if contest.is_exam_mode %}<p>시험 중에는 다른 페이지로의 이동과 제출이 제한되며 코드는 비공개로 처리됩니다.</p>{% endif %}
+        </div>
+        <dl>
+            <div><dt>순위 기준</dt><dd>{{ '총점' if score_mode else '해결 수' }} · 페널티</dd></div>
+            <div><dt>순위표</dt><dd>{{ '비공개' if contest.hide_ranking else '동결 중' if scoreboard_frozen else '공개' }}</dd></div>
+            {% if problem_list_visible and user %}
+            <div><dt>내 풀이</dt><dd>{{ stats|selectattr('solved')|list|length }} / {{ stats|length }} 해결</dd></div>
+            {% else %}<div><dt>문제 수</dt><dd>{{ contest.problem_links|length }}문제</dd></div>{% endif %}
+        </dl>
     </div>
-    {% endif %}
-    {% if user and user.is_admin %}
-    <p><b>운영 모드:</b> {% if contest.is_exam_mode %}시험/평가 모드{% else %}일반 대회{% endif %}</p>
-    <p><b>순위표:</b> {% if contest.hide_ranking %}일반 참가자에게 숨김{% else %}공개{% endif %}</p>
-    <p><b>스코어보드 프리즈:</b> {% if contest.scoreboard_freeze_enabled and contest.scoreboard_freeze_minutes > 0 %}종료 {{ contest.scoreboard_freeze_minutes }}분 전부터 적용{% else %}사용 안 함{% endif %}</p>
-    {% if scoreboard_frozen %}<div class="info-box">현재 일반 참가자에게는 프리즈 시점 기준 순위표가 표시됩니다.</div>{% endif %}
-    <p><b>공개 여부:</b> {% if contest.is_public %}공개{% else %}비공개{% endif %}</p>
-    {% endif %}
-
-    {% if contest_closed and user and user.is_admin %}
-    <p class="hint">대회가 종료되어 질문 등록, 문제 추가, 문제 순서 변경이 비활성화되었습니다.</p>
-    {% endif %}
-    {% if can_manage_contest %}
-    <div class="inline-toolbar">
-        <a class="button" href="/admin/contests/{{ contest.id }}/ranking.csv">순위 CSV</a>
-        {% if contest.score_enabled %}<a class="button" href="/admin/contests/{{ contest.id }}/scores">점수표 보기</a>
-        <a class="button" href="/admin/contests/{{ contest.id }}/scores.csv">점수표 CSV</a>{% endif %}
-        <a class="button" href="/admin/contests/{{ contest.id }}/submissions.csv">제출 CSV</a>
-        <a class="button" href="/admin/contests/{{ contest.id }}/final-codes.zip">최종 코드 ZIP</a>
-        <form action="/admin/contests/{{ contest.id }}/rejudge" method="post" onsubmit="return confirmDanger(this, '재채점하겠습니다', '이 대회 제출 전체를 재채점 큐에 넣습니다.');"><button type="submit">대회 전체 재채점</button></form>
-    </div>
-    {% endif %}
-    {% if can_manage_contest %}
-    <details class="sub-box">
-        <summary>대회 설정</summary>
-        <form action="/admin/contests/{{ contest.id }}/settings" method="post">
-            {% if group_contest %}
-            <p class="hint">그룹 대회의 시험 모드는 생성 시에만 결정됩니다.</p>
-            <label><input type="checkbox" name="is_public" {% if contest.is_public %}checked{% endif %}> 그룹 회원에게 공개</label>
-            {% else %}
-            <label><input type="checkbox" name="is_exam_mode" {% if contest.is_exam_mode %}checked{% endif %}> 시험 모드 사용</label>
-            {% endif %}
-            <label><input type="checkbox" name="hide_ranking" {% if contest.hide_ranking %}checked{% endif %}> 일반 참가자에게 순위표 숨김</label>
-            <label><input type="checkbox" name="score_enabled" {% if contest.score_enabled %}checked{% endif %}> 문제별 배점 기능 사용</label>
-            <label><input type="checkbox" name="scoreboard_freeze_enabled" {% if contest.scoreboard_freeze_enabled %}checked{% endif %}> 스코어보드 프리즈 사용</label>
-            <label>프리즈 시작 시점</label><input type="number" name="scoreboard_freeze_minutes" value="{{ contest.scoreboard_freeze_minutes or 60 }}" min="0" max="10080">
-            <p class="hint">대회 종료 전 입력한 분부터 일반 참가자 순위표 갱신을 멈춥니다. 관리자는 항상 실제 순위표를 볼 수 있습니다.</p>
-            {% if can_manage_contest and not contest_started and not contest_closed %}
-            <hr>
-            <h4>시간 수정</h4>
-            <p class="hint">대회 시작 전까지만 시작/종료 시간을 수정할 수 있습니다.</p>
-            <label>시작 시간</label><input type="datetime-local" name="start_time" value="{{ contest.start_time.strftime('%Y-%m-%dT%H:%M') if contest.start_time else '' }}">
-            <label>종료 시간</label><input type="datetime-local" name="end_time" value="{{ contest.end_time.strftime('%Y-%m-%dT%H:%M') if contest.end_time else '' }}">
-            {% endif %}
-            <p class="hint">상세 채점 메시지는 관리자에게만 보이고, 일반 참가자는 실행시간과 메모리만 확인할 수 있습니다.</p>
-            <button type="submit">설정 저장</button>
-        </form>
-    </details>
-    {% endif %}
-    {% if user and user.is_admin and not group_contest %}
-    <details class="sub-box contest-access">
-        <summary>공개 범위 및 삭제</summary>
-        <form action="/admin/contests/{{ contest.id }}/visibility" method="post">
-            {% if contest.is_public %}
-            <p>비공개로 전환하면 관리자만 대회에 접근할 수 있어요. 기존 제출 기록은 유지됩니다.</p>
-            <button type="submit" name="visibility" value="private" class="secondary">비공개로 전환</button>
-            {% else %}
-            <p>공개하면 대회 목록에 표시되고 누구나 대회 페이지를 볼 수 있어요.</p>
-            <button type="submit" name="visibility" value="public">공개로 전환</button>
-            {% endif %}
-        </form>
-        <form action="/admin/contests/{{ contest.id }}/delete" method="post"
-              onsubmit="return confirmDanger(this, '대회를 삭제하겠습니다', '대회와 해당 제출, 채점 기록, 질문, 해설을 영구 삭제합니다. 레이팅이 바뀔 수 있습니다.');">
-            <p>이 대회의 제출, 채점 기록, 질문과 해설이 영구 삭제되며 레이팅이 바뀔 수 있어요. 문제 원본과 다른 제출은 유지됩니다.</p>
-            <button type="submit" class="danger">대회 삭제</button>
-        </form>
-    </details>
-    {% endif %}
-    {% if can_manage_contest and contest_status(contest) == "진행 중" %}
-    <form action="/admin/contests/{{ contest.id }}/end" method="post" onsubmit="return confirmDanger(this, '대회를 종료하겠습니다', '대회를 즉시 종료합니다.');">
-        <button type="submit">대회 즉시 종료</button>
-    </form>
-    {% endif %}
-</div>
-<script>
-function openTab(tabName) {
-    document.querySelectorAll(".tab-panel").forEach(panel => panel.classList.remove("active"));
-    document.querySelectorAll(".tab-button").forEach(button => button.classList.remove("active"));
-    document.getElementById(tabName).classList.add("active");
-    document.querySelector(`[data-tab='${tabName}']`).classList.add("active");
-    if (history.replaceState) history.replaceState(null, "", `#${tabName}`);
-}
-window.addEventListener("DOMContentLoaded", () => {
-    const target = location.hash.slice(1);
-    if (target && Array.from(document.querySelectorAll(".tab-button")).some(button => button.dataset.tab === target)) {
-        openTab(target);
-    }
-});
-</script>
-
-<div class="tabs">
-    <button type="button" class="tab-button active" data-tab="problems" onclick="openTab('problems')">문제</button>
-    {% if ranking_visible %}<button type="button" class="tab-button" data-tab="ranking" onclick="openTab('ranking')">현재 순위</button>{% endif %}
-    <button type="button" class="tab-button" data-tab="questions" onclick="openTab('questions')">질문</button>
-    {% if editorial_visible %}<button type="button" class="tab-button" data-tab="editorials" onclick="openTab('editorials')">에디토리얼</button>{% endif %}
-    {% if can_manage_contest and not (contest.is_exam_mode and contest_started and not user.is_admin) %}
-    <button type="button" class="tab-button" data-tab="add-problem" onclick="openTab('add-problem')">문제 추가</button>
-    {% endif %}
-</div>
-
-<section id="problems" class="tab-panel active box">
-    <h3>대회 문제</h3>
-    {% if not problem_list_visible %}
-    <p class="hint">대회 시작 전에는 문제 목록을 볼 수 없습니다.</p>
-    {% else %}
-    <table class="contest-problem-table">
-        <thead><tr><th>번호</th><th>제목</th>{% if contest.score_enabled %}<th>배점</th>{% endif %}<th>내 제출 횟수</th><th>순위 반영</th><th>관리</th></tr></thead>
-        <tbody>
+    {% include "partials/round_nav.html" %}
+    {% if tab == "problems" %}
+    <section class="card">
+        {% if not problem_list_visible %}
+        <div class="mail-empty">{{ icon('time') }}대회가 시작되면 문제가 공개됩니다.</div>
+        {% else %}
+        <div class="round-table"><table>
+            <thead><tr><th>번호</th><th>문제</th>{% if score_mode %}<th>배점</th>{% endif %}{% if user %}<th>내 제출</th><th>상태</th>{% endif %}</tr></thead>
+            <tbody>
             {% for item in stats %}
             <tr>
-                <td>{{ item.link.label }}{% if item.problem.display_code %}<br><span class="hint">{{ item.problem.display_code }}</span>{% endif %}</td>
-                <td><a href="/contests/{{ contest.id }}/problems/{{ item.link.label }}">{{ item.problem.title }}</a>{% if item.problem.review_status == "review_pending" %}<br><span class="badge">공개 검토 요청 중</span>{% elif item.problem.review_status == "rejected" %}<br><span class="hint">공개 반려</span>{% endif %}
-                    {% if can_manage_contest %}<br>{% for badge in problem_status_badges(item.problem) %}<span class="badge badge-{{ badge.kind }}">{{ badge.label }}</span> {% endfor %}{% endif %}</td>
-                {% if contest.score_enabled %}<td>{{ item.link.score }}</td>{% endif %}
-                <td>{{ item.total }}</td>
-                <td>{% if item.link.exclude_from_ranking %}제외{% else %}반영{% endif %}</td>
-                <td>{% if can_manage_contest %}{% if user and (user.is_admin or (group_contest and item.problem.origin_type == "group_contest")) %}<a href="/admin/problems/{{ item.problem.id }}/edit">문제 수정</a>{% endif %}
-                    {% if group_contest and item.problem.origin_type == "group_contest" and item.problem.review_status not in ["review_pending", "approved"] %}
-                    <form action="/groups/{{ group_contest.group_id }}/problems/{{ item.problem.id }}/request-public-review" method="post" class="inline-actions" onsubmit="return confirm('이 문제를 OJ 일반 공개 문제 검토 대상으로 요청할까요?');">
-                        <button type="submit">일반 공개 검토 요청</button>
-                    </form>
-                    {% endif %}
-                    {% if user and user.is_admin and item.problem.origin_type == "group_contest" and item.problem.review_status == "review_pending" %}
-                    <form action="/admin/problems/{{ item.problem.id }}/approve-public" method="post" class="inline-actions" onsubmit="return confirm('이 문제를 일반 문제로 공개할까요?');">
-                        <button type="submit">일반 공개 승인</button>
-                    </form>
-                    <form action="/admin/problems/{{ item.problem.id }}/reject-public" method="post" class="inline-actions">
-                        <button type="submit">공개 반려</button>
-                    </form>
-                    {% endif %}
-                    {% if contest.score_enabled %}<form action="/admin/contests/{{ contest.id }}/problems/{{ item.problem.id }}/score" method="post" class="inline-actions">
-                        <input type="number" name="score" value="{{ item.link.score }}" min="0" max="100000" class="mini-input">
-                        <button type="submit">배점 저장</button>
-                    </form>{% endif %}
-                    <form action="/admin/contests/{{ contest.id }}/problems/{{ item.problem.id }}/toggle-ranking" method="post" class="inline-actions">
-                        <button type="submit">{% if item.link.exclude_from_ranking %}순위 반영{% else %}순위 제외{% endif %}</button>
-                    </form>{% else %}-{% endif %}</td>
+                <td><b class="task-letter">{{ item.link.label }}</b></td>
+                <td>{% if contest_closed and item.problem.is_contest_only %}
+                    {{ problem_title(item.problem) }} <small>대회 전용 · 종료</small>
+                {% else %}<a href="/contests/{{ contest.id }}/problems/{{ item.link.label }}">{{ problem_title(item.problem) }}</a>{% endif %}
+                {% if item.link.exclude_from_ranking %}<span class="pill">순위 제외</span>{% endif %}</td>
+                {% if score_mode %}<td>{{ item.link.score }}점</td>{% endif %}
+                {% if user %}<td>{{ item.total }}회</td><td><span class="pill {{ 'green' if item.solved else 'amber' if item.total else '' }}">{{ '해결' if item.solved else '시도 중' if item.total else '미제출' }}</span></td>{% endif %}
             </tr>
-            {% else %}
-            <tr><td colspan="7">등록된 문제가 없습니다.</td></tr>
-            {% endfor %}
-        </tbody>
-    </table>
-    {% endif %}
-
-    {% if can_manage_contest %}
-    <div class="box sub-box">
-        <h4>문제 순서 변경</h4>
-        {% if contest_closed %}
-        <p class="hint">종료된 대회에서는 문제 순서를 변경할 수 없습니다.</p>
-        {% elif contest.is_exam_mode and contest_started and not user.is_admin %}
-        <p class="hint">시험/평가 모드가 시작된 뒤에는 OJ 관리자만 문제 순서를 변경할 수 있습니다.</p>
-        {% else %}
-        <p class="hint">원하는 순서대로 원본 문제 ID를 쉼표 또는 줄바꿈으로 입력하세요. 저장하면 위에서부터 A, B, C...가 다시 붙습니다.</p>
-        <form action="/admin/contests/{{ contest.id }}/reorder-problems" method="post">
-            <textarea name="ordered_problem_ids" class="short-textarea">{% for item in stats %}{{ item.problem.id }}{% if not loop.last %}, {% endif %}{% endfor %}</textarea>
-            <button type="submit">순서 저장 / 라벨 재계산</button>
-        </form>
+            {% else %}<tr><td colspan="5" class="empty">아직 등록된 문제가 없습니다.</td></tr>{% endfor %}
+            </tbody>
+        </table></div>
         {% endif %}
-    </div>
-    {% endif %}
-</section>
-
-{% if ranking_visible %}<section id="ranking" class="tab-panel box">
-    <h3>현재 순위</h3>
+    </section>
+    {% elif tab == "ranking" %}
+    <section class="card">
+        <h2>{{ tabs.ranking }}</h2>
+        {% if scoreboard_frozen %}<p class="pill">순위표 동결 중 · 종료 후 최종 결과가 공개됩니다.</p>{% endif %}
     <p class="hint">
         {% if score_mode %}
-        정렬 기준: 총점 높은 순 → 페널티 낮은 순 → 맞은 문제 수 많은 순 → 마지막 정답 빠른 순.
+        총점 높은 순 → 페널티 낮은 순 → 맞은 문제 수 많은 순 → 마지막 정답 빠른 순.
         {% else %}
-        정렬 기준: 맞은 문제 수 많은 순 → 페널티 낮은 순 → 마지막 정답 빠른 순.
+        맞은 문제 수 많은 순 → 페널티 낮은 순 → 마지막 정답 빠른 순.
         {% endif %}
-        문제 칸은 첫 정답 <b>+</b>, n번 틀린 뒤 정답 <b>+n</b>, 아직 못 맞은 문제 <b>-n</b>으로 표시됩니다.
+        <br>문제 칸은 첫 정답 <b>+</b>, n번 틀린 뒤 정답 <b>+n</b>, 아직 못 맞은 문제 <b>-n</b>으로 표시됩니다.
     </p>
+        <div class="round-table">
     <table>
         <thead>
             <tr>
@@ -221,7 +72,7 @@ window.addEventListener("DOMContentLoaded", () => {
         </thead>
         <tbody>
             {% for row in rankings %}
-            <tr>
+            <tr {% if user and row.user and row.user.id == user.id %}class="my-rank"{% endif %}>
                 <td>{{ row.rank }}</td>
                 <td>{{ display_username(row.user) }}</td>
                 {% if score_mode %}<td>{{ row.total_score }}</td>{% endif %}
@@ -232,162 +83,12 @@ window.addEventListener("DOMContentLoaded", () => {
                 {% endfor %}
             </tr>
             {% else %}
-            <tr><td colspan="{{ 5 + (1 if score_mode else 0) + ranking_links|length }}">아직 제출 기록이 없습니다.</td></tr>
+            <tr><td colspan="{{ 4 + (1 if score_mode else 0) + ranking_links|length }}">아직 제출 기록이 없습니다.</td></tr>
             {% endfor %}
         </tbody>
     </table>
-</section>{% endif %}
-
-<section id="questions" class="tab-panel box">
-    <h3>대회 질문</h3>
-    {% if contest_closed %}
-    <p class="hint">종료된 대회입니다.</p>
-    {% elif user %}
-    <form action="/contests/{{ contest.id }}/questions/new" method="post">
-        <label>관련 문제</label>
-        <select name="problem_id">
-            <option value="">대회 전체</option>
-            {% if problem_list_visible %}{% for item in stats %}<option value="{{ item.problem.id }}">{{ item.link.label }} - {{ item.problem.title }}</option>{% endfor %}{% endif %}
-        </select>
-        <label>질문 내용</label>
-        <textarea name="content" required></textarea>
-        <button type="submit">질문 등록</button>
-    </form>
-    {% else %}<p>질문하려면 로그인해야 합니다.</p>{% endif %}
-
-    <h4>질문 목록</h4>
-    {% for q in questions %}
-    <div class="question-card">
-        <p><b>#{{ q.id }}</b> {{ display_username(q.user) }} / {% if q.problem %}{{ q.problem.title }}{% else %}대회 전체{% endif %} / {{ q.created_at|kst_time }} / {{ "공개" if q.is_public else "비공개" }}</p>
-        {{ q.content|rich_text }}
-        {% if q.answer %}<p><b>답변</b></p>{{ q.answer|rich_text }}{% else %}<p class="hint">아직 답변 없음</p>{% endif %}
-        {% if can_manage_contest %}
-        <form action="/admin/questions/{{ q.id }}/answer" method="post">
-            <label>답변</label><textarea name="answer" required>{{ q.answer if q.answer else "" }}</textarea>
-            <label><input type="checkbox" name="is_public" {% if q.is_public %}checked{% endif %}> 공개 질문으로 표시</label>
-            <button type="submit">답변 저장</button>
-        </form>
-        {% endif %}
-    </div>
-    {% else %}
-    <p class="hint">등록된 질문이 없습니다.</p>
-    {% endfor %}
-</section>
-
-
-
-{% if editorial_visible %}
-<section id="editorials" class="tab-panel box">
-    <h3>에디토리얼</h3>
-    {% if can_manage_contest %}
-    <p class="hint">관리자는 대회 진행 전/진행 중에도 에디토리얼을 등록할 수 있습니다. 일반 참가자에게는 대회 종료 후 등록된 에디토리얼만 표시됩니다.</p>
-    {% elif not contest_closed %}
-    <p class="hint">에디토리얼은 대회 종료 후 공개됩니다.</p>
-    {% endif %}
-
-    {% if stats %}
-        {% for item in stats %}
-        {% set editorial = editorial_map.get(item.problem.id) %}
-        {% if can_manage_contest or (contest_closed and editorial and (editorial.content or editorial.image_path)) %}
-        <div class="editorial-card">
-            <h4>{{ item.link.label }}. {{ item.problem.title }}</h4>
-            {% if editorial and editorial.image_path %}
-            <div class="editorial-image-wrap"><img src="{{ editorial.image_path }}" alt="{{ item.link.label }}번 에디토리얼 이미지" class="editorial-image"></div>
-            {% endif %}
-            {% if editorial and editorial.content %}
-            {{ editorial.content|rich_text }}
-            {% elif not can_manage_contest %}
-            <p class="hint">등록된 에디토리얼이 없습니다.</p>
-            {% endif %}
-
-            {% if can_manage_contest %}
-            <form action="/admin/contests/{{ contest.id }}/editorials/{{ item.problem.id }}" method="post" enctype="multipart/form-data" class="sub-box">
-                <label>에디토리얼 내용</label>
-                <textarea name="content" class="short-textarea" placeholder="풀이 아이디어, 시간 복잡도, 주의할 반례 등을 작성하세요.">{{ editorial.content if editorial else "" }}</textarea>
-                <label>이미지 업로드</label>
-                <input type="file" name="image" accept="image/png,image/jpeg,image/gif,image/webp">
-                {% if editorial and editorial.image_path %}
-                <label><input type="checkbox" name="clear_image"> 기존 이미지 삭제</label>
-                {% endif %}
-                <button type="submit">에디토리얼 저장</button>
-            </form>
-            {% endif %}
         </div>
-        {% endif %}
-        {% endfor %}
-    {% else %}
-    <p class="hint">등록된 대회 문제가 없습니다.</p>
-    {% endif %}
-</section>
-{% endif %}
-
-{% if can_manage_contest and not (contest.is_exam_mode and contest_started and not user.is_admin) %}
-<section id="add-problem" class="tab-panel box">
-    <h3>문제 추가</h3>
-    {% if contest_closed %}
-    <p class="hint">종료된 대회에서는 문제를 추가할 수 없습니다.</p>
-    {% else %}
-    <div class="box sub-box">
-        <h4>등록된 문제 추가</h4>
-        <form action="/admin/contests/{{ contest.id }}/add-existing-problem" method="post">
-            <select name="problem_id">
-                {% for p in public_problems %}<option value="{{ p.id }}">{{ p.id }} - {{ p.title }}{% if p.is_contest_only %} (대회 전용){% elif not p.is_public %} (비공개){% endif %}</option>{% endfor %}
-            </select>
-            {% if contest.score_enabled %}<label>배점</label><input type="number" name="score" value="100" min="0" max="100000">{% endif %}
-            <button type="submit">대회에 추가</button>
-        </form>
-    </div>
-    {% if can_create_new_contest_problem %}
-    <div class="box sub-box">
-        <h4>{% if group_contest %}그룹 대회용 새 문제 추가{% else %}대회 전용 새 문제 추가{% endif %}</h4>
-        {% if group_contest %}
-        <div class="notice-box">
-            <p><b>문제 등록 전 확인</b></p>
-            <p>이 문제는 학교 분반 그룹 대회용으로 등록됩니다. 등록된 문제는 관리자 검토 후 OJ의 일반 공개 문제로 전환될 수 있습니다.</p>
-            <p>타인의 저작물을 무단으로 등록하지 말고, 개인정보나 부적절한 내용이 포함되지 않도록 주의해 주세요.</p>
-        </div>
-        {% endif %}
-        <form action="/admin/contests/{{ contest.id }}/add-new-problem" method="post">
-            {% if not group_contest or (user and user.is_admin) %}<label>내부 문제 ID</label><input type="number" name="problem_id" placeholder="비워두면 자동 생성">{% endif %}
-            <label>제목</label><input type="text" name="title" required>
-            <label>문제 설명</label><textarea name="description" required></textarea>
-            <label>입력 설명</label><textarea name="input_description" required></textarea>
-            <label>출력 설명</label><textarea name="output_description" required></textarea>
-            <label>기본 시간 제한(초)</label><input type="number" name="time_limit" value="2" min="1" max="60" required>
-            <label>메모리 제한(MB)</label><input type="number" name="memory_limit" value="256" min="16" max="4096" required>
-            <details class="sub-box question-card">
-                <summary>언어별 시간 제한</summary>
-                <p class="hint">비워두면 C/C++은 기본 시간, Java는 기본 시간 × 2 + 1, Python은 기본 시간 × 3 + 2로 채점합니다.</p>
-                <div class="grid two compact-fields">
-                    <div><label>Python 3 제한(초)</label><input type="number" name="python_time_limit" min="1" max="60" placeholder="자동"></div>
-                    <div><label>C 제한(초)</label><input type="number" name="c_time_limit" min="1" max="60" placeholder="자동"></div>
-                    <div><label>C++17 제한(초)</label><input type="number" name="cpp_time_limit" min="1" max="60" placeholder="자동"></div>
-                    <div><label>Java 17 제한(초)</label><input type="number" name="java_time_limit" min="1" max="60" placeholder="자동"></div>
-                </div>
-            </details>
-            {% if contest.score_enabled %}<label>배점</label><input type="number" name="score" value="100" min="0" max="100000">{% endif %}
-            <label><input type="checkbox" name="is_judge_ready" checked> 제출 가능</label>
-            <label>예제 입력</label><textarea name="sample_inputs">1 2</textarea>
-            <label>예제 출력</label><textarea name="sample_outputs">3</textarea>
-            <label>테스트 입력</label><textarea name="test_inputs" required>1 2
----
-10 20</textarea>
-            <label>테스트 출력</label><textarea name="test_outputs" required>3
----
-30</textarea>
-            {% if group_contest %}
-            <label><input type="checkbox" name="publish_notice_agree" required> 등록한 문제가 차후 OJ 일반 문제로 공개될 수 있으며, 저작권/개인정보/부적절한 내용이 없어야 함을 확인했습니다.</label>
-            {% endif %}
-            <button type="submit">{% if group_contest %}그룹 대회용 문제 추가{% else %}대회 전용 문제 추가{% endif %}</button>
-        </form>
-    </div>
-    {% elif group_contest %}
-    <div class="box sub-box">
-        <h4>그룹 대회용 새 문제 추가</h4>
-        <p class="hint">일반 그룹에서는 새 문제를 등록할 수 없습니다. 학교 분반 그룹의 그룹 관리자 또는 OJ 관리자만 사용할 수 있습니다.</p>
-    </div>
-    {% endif %}
-    {% endif %}
-</section>
-{% endif %}
+    </section>
+    {% else %}{% include "partials/round_discussion.html" %}{% endif %}
+</div>
 {% endblock %}

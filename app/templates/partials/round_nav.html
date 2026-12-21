@@ -1,0 +1,7 @@
+<nav class="choice-tabs round-nav" aria-label="{{ '대회 관리' if managing else '대회 메뉴' }}">
+    {% for key, title in tabs.items() %}
+    <a href="?tab={{ key }}" {% if tab == key %}aria-current="page"{% endif %}>
+        {{ title }}{% if key == 'questions' and questions %}<b>{{ questions|length }}</b>{% endif %}
+    </a>
+    {% endfor %}
+</nav>

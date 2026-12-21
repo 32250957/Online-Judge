@@ -1,0 +1,146 @@
+/* Registration and policy pages */
+.site-footer .privacy-link { color:var(--ink); font-weight:700 }
+.reading,.auth.enroll { overflow-wrap:anywhere; word-break:keep-all }
+.reading { max-width:830px; margin:auto }
+.reading .card { padding:clamp(20px,4vw,52px) }
+.reading .kicker { color:var(--violet); font-weight:650 }
+.reading h1 { margin:10px 0 }
+.reading h2 { margin:34px 0 12px; font-size:1.17rem }
+.reading :is(p,li),.agreements p,.enroll p { line-height:1.8; margin:10px 0; color:var(--secondary) }
+.reading ul { padding-left:1.3em }
+.reading a,.agreements a,.enroll a { color:var(--violet) }
+.reading .policy-lead,.policy-end,.round-saved { padding:18px 22px; margin:26px 0 18px; border-radius:13px; background:var(--on) }
+.policy-end { display:grid; gap:6px }
+.auth.enroll { max-width:510px; margin-top:16px }
+.enroll h1 { margin-bottom:18px }
+.enroll h2 { font-size:1.16rem }
+.enroll .choice-tabs,.enroll-track { display:flex; gap:6px; justify-content:center }
+.enroll-track { margin:18px 0 8px }
+.enroll-track span { height:3px; flex:1; background:var(--rule); border-radius:4px }
+.enroll-track :first-child,.enroll-track .on { background:var(--lime) }
+.enroll .box { text-align:left }
+.enroll .box > a { display:block; text-align:center; margin-top:16px }
+.enroll input[readonly] { color:var(--muted) }
+.enroll input[name=code] { font-variant-numeric:tabular-nums; letter-spacing:.08em }
+.enroll .remember,.agreements div label { display:flex; gap:9px; align-items:flex-start; line-height:1.55; text-align:left }
+.enroll .remember input,.agreements input[type=checkbox] { flex:none; width:16px; height:16px; margin:3px 0; accent-color:var(--violet) }
+.agreements { border:0; border-top:1px solid var(--rule); margin:26px 0 0; padding:4px 0; min-width:0 }
+.agreements legend { font-weight:700; padding:0 12px 0 0 }
+.agreements p,.enroll p.hint { color:var(--muted); font-size:.83rem }
+.agreements strong { color:var(--ink) }
+.agreements > div { display:flex; flex-wrap:wrap; gap:5px 8px; align-items:center; padding:10px 0; font-size:.88rem }
+.agreements div label { margin:0; color:var(--secondary) }
+.agreements a { margin-left:auto; font-size:.8rem }
+
+/* Participant and organizer views */
+.rounds,.rounds .card,.round-grid > *, .round-info > * { min-width:0; overflow-wrap:anywhere; word-break:keep-all }
+.rounds { max-width:1270px; margin:auto }
+.rounds :is(h1,h2,h3) { color:var(--ink); line-height:1.35 }
+.rounds .festival h1 { color:white }
+.rounds h2 { margin-bottom:16px }
+.rounds h3 { font-size:1.06rem }
+.rounds small,.rounds .hint,.round-meta,.event-clock,.round-top > a:not(.btn) { color:var(--muted); font-size:.88rem; line-height:1.65 }
+.round-top,.round-meta,.event-actions,.round-submit,.task-actions,.rounds .choice-tabs,.reading .choice-tabs {
+    display:flex; align-items:center; flex-wrap:wrap; gap:10px
+}
+.round-top { justify-content:space-between; margin-bottom:16px }
+.round-top h2 { margin:0 }
+.rounds .choice-tabs,.reading .choice-tabs { position:relative; overflow-x:auto; flex-wrap:nowrap; gap:5px; padding:3px 0 12px; margin-bottom:16px; border-bottom:1px solid var(--rule); scrollbar-width:thin }
+.rounds .choice-tabs a,.reading .choice-tabs a { flex:none; padding:10px 14px }
+.rounds .choice-tabs a[aria-current],.reading .choice-tabs a[aria-current] { color:var(--ink) }
+.rounds .choice-tabs b { font-variant-numeric:tabular-nums }
+.round-section { margin-top:26px }
+.round-section h2 { font-size:1.1rem; margin-bottom:12px }
+.rounds .event-row { display:flex; flex-wrap:wrap; align-items:center; gap:18px 24px; padding:23px 26px; margin:10px 0 }
+.event-row.live-event { background:linear-gradient(115deg,var(--card),color-mix(in srgb,var(--violet) 12%,var(--card))); border-color:color-mix(in srgb,var(--violet) 38%,var(--rule)) }
+.event-date { width:66px; flex:none; padding:9px; text-align:center; border-radius:14px; background:var(--on); color:var(--violet); border:1px solid var(--rule) }
+.event-date b { display:block; font-size:1.55rem; line-height:1.15 }
+.event-date small { color:inherit; font-weight:650 }
+.live-event .event-date { color:var(--lime) }
+.event-name { flex:1 1 260px; min-width:0 }
+.event-name h3 { margin:6px 0 2px; font-size:1.18rem }
+.event-name a { color:var(--ink) }
+.event-actions { margin-left:auto }
+.event-clock { text-align:right; font-variant-numeric:tabular-nums }
+.event-clock strong { color:var(--violet); display:block; font-size:1rem }
+.live-event .event-clock strong { color:var(--lime) }
+.round-info,.round-grid { display:grid; gap:20px; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); align-items:start; margin-bottom:22px }
+.round-info { grid-template-columns:minmax(0,1fr) minmax(240px,.46fr) }
+.round-info dl { display:grid; grid-template-columns:1fr; margin:0; border-left:1px solid var(--rule); padding-left:24px }
+.round-info dl > div { display:flex; justify-content:space-between; gap:14px }
+.round-info dd { font-weight:650 }
+.event-summary { color:var(--secondary); line-height:1.7 }
+.event-summary h2 { margin-bottom:8px }
+.round-table { overflow-x:auto; margin-top:12px }
+.round-table table { display:table; width:100%; margin:0; white-space:nowrap; font-variant-numeric:tabular-nums }
+.round-table td { padding-block:14px }
+.round-table td a { font-weight:650; color:var(--ink) }
+.round-table .my-rank { background:var(--on) }
+.task-letter { display:inline-grid; place-items:center; height:34px; min-width:34px; border-radius:10px; color:var(--violet); background:var(--on) }
+.rounds form { margin:14px 0 0; min-width:0 }
+.rounds textarea { min-height:110px; margin:6px 0 0 }
+.rounds form :is(select,input:not([type=checkbox]),textarea) { max-width:100%; min-width:0 }
+.rounds form input[type=checkbox] { flex:none; accent-color:var(--violet) }
+.rounds form label:has(input[type=checkbox]) { display:flex; align-items:center; gap:8px; font-weight:500 }
+.rounds form button[type=submit] { margin-top:15px }
+.rounds form .hint { margin-block:10px }
+.rounds .question-card,.rounds .editorial-card { background:var(--ctrl); border:1px solid var(--rule); border-radius:14px; padding:20px; margin:18px 0 }
+.rounds .question-card>p,.rounds .editorial-card h4 { color:var(--secondary); margin:0 0 12px }
+.rounds .editorial-image { max-width:100% }
+.rounds.controls > h1 { margin:8px 0 20px }
+.round-stack { display:grid; gap:18px }
+.rounds .card + .card { margin-top:18px }
+.round-grid .card + .card,.round-stack .card + .card { margin-top:0 }
+.rounds.controls .festival { min-height:190px; padding:18px; margin:0 0 15px }
+.rounds.controls .festival .intro { width:85% }
+.rounds.controls .festival h1 { font-size:1.32rem; margin:8px 0 }
+.rounds.controls .festival .intro p { font-size:.84rem }
+.rounds .banner-fields { grid-template-columns:minmax(0,1fr); min-width:0 }
+.rounds .banner-fields > * { min-width:0; grid-column:1 }
+.rounds .banner-preview { overflow:hidden }
+.round-submit { grid-column:1/-1; justify-content:flex-end; gap:22px }
+.rounds .round-submit button[type=submit] { margin:0 }
+.rounds .contest-access { padding-top:20px; margin-top:20px; border-top:1px solid var(--rule) }
+.download-list { display:grid; gap:10px; margin-top:18px }
+.rounds .download-list a.button { display:flex; justify-content:space-between; background:var(--on); color:var(--ink); padding:14px }
+.download-list a::after { content:"→"; color:var(--violet) }
+.task-admin { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:16px; padding:18px 0; align-items:center; border-top:1px solid var(--rule) }
+.task-actions { justify-content:flex-end; font-size:.86rem }
+.task-actions .inline-actions { margin:0; display:flex; align-items:center; gap:6px }
+.rounds .task-actions .inline-actions button[type=submit] { margin:0; white-space:nowrap; padding:8px 12px }
+.task-actions input[type=number] { width:84px }
+.rounds [data-order] ol { padding:0; counter-reset:tasks }
+.rounds [data-order] li { display:flex; align-items:center; gap:8px; padding:9px 0; border-bottom:1px solid var(--rule); counter-increment:tasks }
+.rounds [data-order] li::before { content:counter(tasks, upper-alpha); width:28px; color:var(--violet); font-weight:700 }
+.rounds [data-order] li span { flex:1; min-width:0; white-space:normal; word-break:normal; overflow-wrap:anywhere }
+.rounds [data-order] button { min-width:40px; padding-inline:8px }
+.rounds [data-order] button:disabled { opacity:.4; cursor:default }
+@media(max-width:1080px) {
+    .round-grid { grid-template-columns:1fr }
+    .task-admin { grid-template-columns:auto minmax(0,1fr) }
+    .task-actions { grid-column:1/-1; justify-content:flex-start }
+}
+@media(max-width:720px) {
+    .round-info { grid-template-columns:1fr }
+    .round-info dl { border:0; border-top:1px solid var(--rule); padding:16px 0 0 }
+    .rounds .event-row { display:grid; grid-template-columns:48px minmax(0,1fr); gap:14px; padding:16px }
+    .event-name h3 { font-size:1.03rem }
+    .event-date { width:48px; padding:6px }
+    .event-clock { text-align:left; font-size:.78rem }
+    .event-clock strong { font-size:.83rem }
+    .event-actions { grid-column:2; gap:7px }
+    .event-actions .btn { padding:10px; font-size:.85rem }
+    .event-row:has(.event-clock) { grid-template-columns:minmax(0,1fr) auto }
+    .event-row:has(.event-clock) .event-date { display:none }
+    .event-row:has(.event-clock) .event-name { grid-column:1/-1 }
+    .reading .choice-tabs a,.rounds .choice-tabs a { font-size:.86rem; padding:9px 8px }
+    .rounds .question-card,.rounds .editorial-card { padding:14px }
+    .rounds .round-meta { font-size:.8rem; gap:7px }
+    .rounds .controls { width:100% }
+    .rounds .event-actions { flex-wrap:wrap }
+    .site-footer { gap:10px 14px }
+}
+@media (max-width:360px) {
+    .rounds [data-order] li { display:grid; grid-template-columns:1fr auto auto }
+    .rounds [data-order] li span { grid-column:1/-1; grid-row:2 }
+}

@@ -128,7 +128,7 @@
     <div class="g-entry">
         <div class="g-line">
             <h3>{{ item.title }}</h3>
-            {% if item.contest %}<a class="btn g-small" href="/contests/{{ item.contest_id }}">대회 보기 →</a>{% endif %}
+            {% if item.contest %}<a class="btn g-small" href="/contests/{{ item.contest_id }}{% if managing %}/manage{% endif %}">{{ '대회 관리' if managing else '대회 보기' }} →</a>{% endif %}
         </div>
         <div class="g-meta">G{{ item.display_number or loop.index }} · 문제 {{ contest_counts.get(item.contest_id, 0) }}개
             {% if item.contest %} · {{ item.contest.start_time.strftime('%Y.%m.%d %H:%M') }} – {{ item.contest.end_time.strftime('%Y.%m.%d %H:%M') }} KST

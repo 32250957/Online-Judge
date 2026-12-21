@@ -4,6 +4,7 @@
 <section class="auth">
     <div class="auth-brand">{{ goj_mark() }} GOJ</div>
     <h1>로그인</h1>
+    {% if request.query_params.get('registered') == '1' %}<p role="status">회원가입이 완료됐어요. 새 계정으로 로그인해 주세요.</p>{% endif %}
     <form action="/login" method="post" class="box">
         {% if error %}<div class="error-box" role="alert">{{ error }}</div>{% endif %}
         <label for="username">아이디</label>
