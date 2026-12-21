@@ -6,16 +6,24 @@ from fastapi.testclient import TestClient
 from app.models import BoardPost, Contest, Group, GroupPractice, Problem, Submission, User
 
 
-def test_register_confirmation_and_long_password(db, app_main):
+def test_register_confirmation_and_long_password(db, app_main, monkeypatch):
+    from app import signup
+    mails = []
+    monkeypatch.setattr(signup, "deliver", lambda addr, subject, body: mails.append(body))
     with TestClient(app_main.app) as client:
         page = client.get("/register").text
         token = re.search(r'name="csrf-token" content="([^"]+)"', page)[1]
+        email = "student@example.org"
+        page = client.post("/register/send", data=dict(email=email, csrf_token=token, age="14",
+                                                       mail_consent=signup.VERSION)).text
         assert 'name="password_confirm"' in page and 'maxlength="128"' in page
         form = dict(username="student", password="long-password-" * 3, csrf_token=token)
         for confirmation in ("", "different"):
             response = client.post("/register", data={**form, "password_confirm": confirmation})
             assert "비밀번호가 일치하지 않습니다" in response.text
             assert db.query(User).count() == 0
+        form.update(email=email, code=re.search(r"인증번호 (\d{8})", mails[-1])[1],
+                    terms=signup.VERSION, rules=signup.VERSION, privacy=signup.VERSION)
         response = client.post("/register", data={**form, "password_confirm": form["password"]},
                                follow_redirects=False)
         assert response.status_code == 303

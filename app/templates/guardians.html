@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="reading">
+    <h1>법정대리인 동의 확인</h1>
+    <div class="box">
+        <p>운영팀 메일로 받은 원본 회신에서 발신 주소, 요청 번호, 법정대리인 자격과 명시적 동의 문구를 확인하세요. 자격이 불분명하면 승인을 보류하고 확인하세요. 신분증이나 아동의 신상 정보는 받지 마세요.</p>
+        {% if request.query_params.get('sent') == '1' %}<p role="status">법정대리인에게 가입 코드를 보냈습니다.</p>{% endif %}
+        <form method="post" action="/admin/guardians" autocomplete="off">
+            <label for="email">회신한 이메일</label><input id="email" type="email" name="email" required>
+            <label for="ref">메일의 요청 번호</label><input id="ref" name="reference" required maxlength="24">
+            <label><input type="checkbox" name="confirmed" value="yes" required> 법정대리인의 자격과 가입 및 개인정보 수집·이용에 대한 동의 회신을 확인했습니다.</label>
+            <button type="submit">확인 후 가입 코드 발송</button>
+        </form>
+    </div>
+</section>
+{% endblock %}

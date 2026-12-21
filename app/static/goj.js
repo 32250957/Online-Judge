@@ -99,6 +99,38 @@
         };
     });
 
+    const order = $('[data-order]');
+    if (order) {
+        const field = order.elements.ordered_problem_ids;
+        field.hidden = true;
+        function syncOrder() {
+            const rows = all('[data-task]');
+            field.value = rows.map(r => r.dataset.task).join(',');
+            rows.forEach((r,i) => {
+                r.querySelector('[data-shift="-1"]').disabled = i === 0;
+                r.querySelector('[data-shift="1"]').disabled = i === rows.length - 1;
+            });
+        }
+        order.addEventListener('click', event => {
+            const button = event.target.closest('[data-shift]');
+            if (!button) return;
+            const row = button.closest('li');
+            if (button.dataset.shift === '-1') row.previousElementSibling.before(row);
+            else row.nextElementSibling.after(row);
+            syncOrder();
+            (button.disabled ? row.querySelector('button:not(:disabled)') : button)?.focus();
+        });
+        syncOrder();
+    }
+    const activeTab = $('.round-nav [aria-current]');
+    if (activeTab) {
+        const nav = activeTab.parentElement;
+        nav.scrollLeft = activeTab.offsetLeft - nav.offsetLeft - (nav.clientWidth - activeTab.offsetWidth) / 2;
+        const legacy = location.hash.slice(1);
+        if (!location.search && ['problems','ranking','questions','editorials','add-problem'].includes(legacy)) {
+            location.replace(location.pathname + (legacy === 'add-problem' ? '/manage' : '') + '?tab=' + legacy);
+        }
+    }
     const timer = $('#timer[data-start]');
     if (timer) {
         const { start, end, clock, ended } = timer.dataset;

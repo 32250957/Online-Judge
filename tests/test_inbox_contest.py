@@ -110,7 +110,7 @@ def test_private_contest_and_editorial_access(db, app_main, event):
         headers = login(admin, "operator")
         assert admin.post(route, headers=headers, data={"visibility": "private"}).status_code == 200
         assert "비공개" in admin.get("/contests").text
-        assert "공개로 전환" in admin.get("/contests/1").text
+        assert "공개로 전환" in admin.get("/contests/1/manage?tab=operations").text
         for username in (None, "student"):
             if username:
                 h = login(event)
@@ -165,3 +165,24 @@ def test_private_at_creation(db, account, app_main):
     with TestClient(app_main.app) as guest:
         assert "Draft round" not in guest.get("/").text
         assert guest.get(f"/contests/{contest.id}").status_code == 404
+
+
+def test_contest_workspaces_and_rename(db, event, app_main):
+    route = "/admin/contests/1/title"
+    manage = "/contests/1/manage"
+    headers = login(event)
+    assert event.get(manage).status_code == 403
+    assert event.post(route, headers=headers, data={"title": "No"}).status_code == 403
+    assert route not in event.get("/contests/1?managing=true").text
+    with TestClient(app_main.app) as admin:
+        auth = login(admin, "operator")
+        assert route in admin.get(manage).text
+        assert admin.post(route, data={"title": "No"}).status_code == 403
+        for title in ("   ", "x" * 201, "a\nb"):
+            assert admin.post(route, headers=auth, data={"title": title}).status_code == 400
+        db.add(GroupContest(group_id=1, contest_id=1, title="Winter challenge"))
+        db.commit()
+        assert admin.post(route, headers=auth, data={"title": "  겨울 대회  "}, follow_redirects=False).status_code == 303
+    db.expire_all()
+    assert db.get(Contest, 1).title == db.query(GroupContest).one().title == "겨울 대회"
+    assert db.query(Submission).count() == 4

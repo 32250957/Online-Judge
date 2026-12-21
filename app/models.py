@@ -32,6 +32,13 @@ class User(Base):
     profile_message = Column(Text, nullable=False, default="")
     full_name = Column(String(100), nullable=False, default="")
     student_id = Column(String(50), nullable=False, default="")
+    email = Column(String(254), nullable=True)
+    guardian_email = Column(String(254), nullable=True)
+    guardian_checked_by = Column(Integer, nullable=True)
+    guardian_checked_at = Column(DateTime, nullable=True)
+    email_verified_at = Column(DateTime, nullable=True)
+    policy_version = Column(String(24), nullable=True)
+    policy_accepted_at = Column(DateTime, nullable=True)
     must_change_password = Column(Boolean, nullable=False, default=False)
     is_deleted = Column(Boolean, nullable=False, default=False)
     deleted_at = Column(DateTime(timezone=False), nullable=True)
@@ -41,6 +48,22 @@ class User(Base):
     ac_rating_problem_sum = Column(Integer, nullable=False, default=0)
     ac_rating_solved_bonus = Column(Integer, nullable=False, default=0)
     solved_count = Column(Integer, nullable=False, default=0)
+
+
+class SignupChallenge(Base):
+    """Transient verification and throttling data. No addresses or codes in plaintext."""
+    __tablename__ = "signup_challenges"
+
+    id = Column(Integer, primary_key=True)
+    purpose = Column(String(24), nullable=False)
+    recipient = Column(String(64), nullable=False, index=True)
+    source = Column(String(64), nullable=False, index=True)
+    digest = Column(String(64), nullable=True)
+    created_at = Column(DateTime, nullable=False, index=True)
+    expires_at = Column(DateTime, nullable=False)
+    attempts = Column(Integer, nullable=False, default=0)
+    checked_by = Column(Integer, nullable=True)
+    policy_version = Column(String(24), nullable=False)
 
 
 class AlgorithmTag(Base):

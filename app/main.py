@@ -32,7 +32,9 @@ from app.schema import ensure_postgresql_schema, repair_serial_sequences
 from app.time_utils import local_to_utc, utc_naive
 from app.models import User, AlgorithmTag, Problem, ProblemExample, ProblemNote, ProblemHint, Submission, Contest, ContestProblem, ContestQuestion, Group, GroupMember, Message, GroupJoinRequest, GroupProblemSet, GroupContest, GroupPractice, GroupProblemSetProblem, GroupPracticeProblem, JudgeJob, JudgeLog, AuditLog, ContestEditorial, BoardPost, BoardComment, ProfileAsset
 from app.security import hash_password, password_hash_needs_upgrade, verify_password
-from app.models import SiteAppearance
+from app.models import SiteAppearance, SignupChallenge
+from app import signup
+from sqlalchemy.exc import IntegrityError
 from app.site_appearance import (
     THEMES, COLOR_MODES, appearance_snapshot, appearance_form,
     validate_appearance, save_appearance,
@@ -822,6 +824,10 @@ def delete_user_account(db: Session, target: User) -> None:
     target.profile_image_url = ""
     target.selected_profile_badge_id = 0
     target.selected_profile_background_id = 0
+    target.email = target.guardian_email = None
+    target.guardian_checked_by = target.guardian_checked_at = None
+    target.email_verified_at = target.policy_version = target.policy_accepted_at = None
+    target.profile_message = ""
     target.full_name = ""
     target.student_id = ""
     db.query(GroupJoinRequest).filter(GroupJoinRequest.user_id == target.id).delete(synchronize_session=False)
@@ -999,6 +1005,7 @@ templates.env.globals["verdict_code"] = verdict_code
 templates.env.globals["result_label"] = result_label
 templates.env.globals["banner_limit"] = MAX_IMAGE_UPLOAD_BYTES
 templates.env.globals["account_hint"] = ACCOUNT_ALLOWED_HINT
+templates.env.globals.update(policy_version=signup.VERSION, policies=signup.POLICIES, support_email=signup.CONTACT)
 templates.env.globals["username_pattern"] = ACCOUNT_CHARACTERS + "{4,20}"
 
 
@@ -2536,7 +2543,7 @@ def is_allowed_during_school_exam(lock: dict, path: str, method: str) -> bool:
 @app.middleware("http")
 async def school_exam_lock_middleware(request: Request, call_next):
     path = request.url.path
-    if path.startswith("/static/"):
+    if path.startswith("/static/") or (request.method == "GET" and path in signup.POLICIES):
         return await call_next(request)
     db = SessionLocal()
     try:
@@ -3155,30 +3162,116 @@ def delete_board_comment(post_id: int, comment_id: int, request: Request, db: Se
     return RedirectResponse(url=f"/boards/posts/{post_id}", status_code=303)
 
 
+@app.get("/terms", response_class=HTMLResponse)
+@app.get("/privacy", response_class=HTMLResponse)
+@app.get("/rules", response_class=HTMLResponse)
+def policy_page(request: Request, db: Session = Depends(get_db)):
+    return templates.TemplateResponse("policy.html", {
+        "request": request, "user": get_current_user(request, db), "policy": request.url.path,
+    })
+
+
+def signup_page(request, kind="normal", **fields):
+    return templates.TemplateResponse("register.html", {
+        "request": request, "user": None, "kind": kind, **fields,
+    })
+
+
 @app.get("/register", response_class=HTMLResponse)
-def register_page(request: Request, db: Session = Depends(get_db)):
-    return templates.TemplateResponse("register.html", {"request": request, "user": get_current_user(request, db)})
+def register_page(request: Request, kind: str = "normal", db: Session = Depends(get_db)):
+    if get_current_user(request, db):
+        return RedirectResponse("/", status_code=303)
+    return signup_page(request, kind if kind in {"guardian", "consent"} else "normal",
+                       finish=kind == "guardian")
+
+
+@app.post("/register/send")
+def send_signup_code(request: Request, email: str = Form(""), kind: str = Form("normal"),
+                     mail_consent: str = Form(""), age: str = Form(""), db: Session = Depends(get_db)):
+    if get_current_user(request, db) or kind not in {"normal", "consent"}:
+        raise HTTPException(status_code=403)
+    recipient = signup.address(email)
+    if not recipient or mail_consent != signup.VERSION or (kind == "normal" and age != "14"):
+        return signup_page(request, kind, error="이메일 주소와 필수 확인 항목을 다시 확인해 주세요.")
+    try:
+        sent = signup.issue(db, recipient, request.client.host if request.client else "", kind, utc_now())
+    except signup.DeliveryError:
+        return signup_page(request, kind, error="메일을 보내지 못했어요. 잠시 후 다시 시도하거나 운영팀에 문의해 주세요.")
+    if not sent:
+        return signup_page(request, kind, email=recipient, error="메일 요청이 많아요. 1분 후 다시 시도해 주세요. 주소당 한 시간에 5회까지 보낼 수 있어요.")
+    return signup_page(request, kind, email=recipient, finish=True)
+
+
+@app.get("/admin/guardians", response_class=HTMLResponse)
+def guardian_page(request: Request, db: Session = Depends(get_db)):
+    return templates.TemplateResponse("guardians.html", {"request": request, "user": require_admin(request, db)})
+
+
+@app.post("/admin/guardians")
+def approve_guardian(request: Request, email: str = Form(""), reference: str = Form(""),
+                     confirmed: str = Form(""), db: Session = Depends(get_db)):
+    admin = require_admin(request, db)
+    recipient = signup.address(email)
+    now_utc = utc_now()
+    if not recipient or confirmed != "yes" or not signup.consume(db, recipient, "consent", reference, now_utc):
+        raise HTTPException(status_code=400, detail="회신 주소와 유효한 요청 번호, 확인 항목을 점검해 주세요.")
+    audit_log(db, request, admin, "guardian_approval", "signup", None, f"법정대리인 회신 확인 · {signup.VERSION}")
+    try:
+        signup.issue(db, recipient, request.client.host if request.client else "", "guardian", now_utc, admin.id)
+    except signup.DeliveryError:
+        raise HTTPException(status_code=503, detail="발송 실패. 메일 설정을 확인하고 새 동의 요청부터 진행해 주세요.")
+    return RedirectResponse("/admin/guardians?sent=1", status_code=303)
 
 
 @app.post("/register")
 def register(request: Request, username: str = Form(...), password: str = Form(...),
-             password_confirm: str = Form(""), db: Session = Depends(get_db)):
+             password_confirm: str = Form(""), email: str = Form(""), code: str = Form(""),
+             kind: str = Form("normal"), terms: str = Form(""), rules: str = Form(""),
+             privacy: str = Form(""), db: Session = Depends(get_db)):
+    if get_current_user(request, db) or kind not in {"normal", "guardian"}:
+        raise HTTPException(status_code=403)
     username = username.strip()
-    username_error = validate_username_value(username)
-    if username_error:
-        return templates.TemplateResponse("register.html", {"request": request, "user": None, "error": username_error})
-    password_error = validate_password_value(password)
-    if password_error:
-        return templates.TemplateResponse("register.html", {"request": request, "user": None, "error": password_error})
+    recipient = signup.address(email)
+
+    def error(message):
+        return signup_page(request, kind, finish=True, email=recipient, username=username, error=message)
+
+    invalid = validate_username_value(username) or validate_password_value(password)
+    if invalid:
+        return error(invalid)
     if password != password_confirm:
-        return templates.TemplateResponse("register.html", {"request": request, "user": None, "error": "비밀번호가 일치하지 않습니다."})
-    if db.query(User).filter(User.username == username).first():
-        return templates.TemplateResponse("register.html", {"request": request, "user": None, "error": "이미 존재하는 아이디입니다."})
-    db.add(User(username=username, password_hash=hash_password(password), is_admin=False))
-    db.commit()
-    # 회원가입 직후 자동 로그인 상태가 남지 않도록 세션을 비우고 로그인 화면으로 보낸다.
+        return error("비밀번호가 일치하지 않습니다.")
+    if not all(value == signup.VERSION for value in (terms, rules, privacy)):
+        return error("최신 약관, 개인정보 수집·이용 안내와 이용 규칙을 각각 확인해 주세요.")
+    if not recipient or not code.strip():
+        return error("이메일 주소와 인증 코드를 확인해 주세요.")
+    stamp = utc_now()
+    proof = signup.consume(db, recipient, kind, code, stamp)
+    if not proof:
+        return error("인증 코드가 올바르지 않거나 만료되었어요. 가장 최근에 받은 코드를 확인해 주세요.")
+    if db.query(User).filter_by(username=username).first():
+        db.rollback()
+        return error("이미 존재하는 아이디입니다.")
+    if kind == "normal" and db.query(User).filter(func.lower(User.email) == recipient).first():
+        db.commit()
+        return signup_page(request, error="이미 가입한 이메일입니다. 로그인하거나 운영팀에 문의해 주세요.")
+    account = User(username=username, password_hash=hash_password(password), is_admin=False,
+                   email_verified_at=stamp, policy_version=signup.VERSION, policy_accepted_at=stamp)
+    if kind == "guardian":
+        account.guardian_email = recipient
+        account.guardian_checked_by = proof.checked_by
+        account.guardian_checked_at = proof.created_at
+    else:
+        account.email = recipient
+    db.add(account)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return error("아이디 또는 이메일이 이미 사용 중입니다.")
     request.session.clear()
-    return RedirectResponse(url="/login", status_code=303)
+    return RedirectResponse(url="/login?registered=1", status_code=303)
+
 
 
 @app.get("/login", response_class=HTMLResponse)
@@ -3220,7 +3313,7 @@ def change_password_page(request: Request, db: Session = Depends(get_db)):
 
 
 @app.post("/change-password")
-def change_password(request: Request, current_password: str = Form(""), new_password: str = Form(...), new_password_confirm: str = Form(...), db: Session = Depends(get_db)):
+def change_password(request: Request, current_password: str = Form(""), new_password: str = Form(...), new_password_confirm: str = Form(...), terms: str = Form(""), rules: str = Form(""), privacy: str = Form(""), db: Session = Depends(get_db)):
     user = require_login(request, db)
     password_error = validate_password_value(new_password)
     if password_error:
@@ -3229,6 +3322,12 @@ def change_password(request: Request, current_password: str = Form(""), new_pass
         return templates.TemplateResponse("change_password.html", {"request": request, "user": user, "error": "새 비밀번호 확인이 일치하지 않습니다."})
     if not getattr(user, "must_change_password", False) and not verify_password(current_password, user.password_hash):
         return templates.TemplateResponse("change_password.html", {"request": request, "user": user, "error": "현재 비밀번호가 올바르지 않습니다."})
+    if user.policy_version == "school-pending":
+        if not all(value == signup.VERSION for value in (terms, rules, privacy)):
+            return templates.TemplateResponse("change_password.html", {
+                "request": request, "user": user, "error": "가입 안내와 약관을 모두 확인해 주세요."})
+        user.policy_version = signup.VERSION
+        user.policy_accepted_at = utc_now()
     user.password_hash = hash_password(new_password)
     user.must_change_password = False
     db.commit()
@@ -3946,8 +4045,16 @@ def contests(request: Request, db: Session = Depends(get_db)):
         query = query.filter(Contest.is_public.is_(True))
     if group_contest_ids:
         query = query.filter(~Contest.id.in_(group_contest_ids))
-    contests = query.order_by(Contest.display_number.desc(), Contest.id.desc()).all()
-    return templates.TemplateResponse("contests.html", {"request": request, "user": user, "contests": contests, "now": now(), "contest_status": contest_status})
+    events = query.options(selectinload(Contest.problem_links)).order_by(Contest.start_time.desc(), Contest.id.desc()).all()
+    groups = {"진행 중": [], "시작 전": [], "종료": []}
+    for event in events:
+        groups[contest_status(event)].append(event)
+    groups["시작 전"].reverse()
+    selected = request.query_params.get("phase", "")
+    return templates.TemplateResponse("contests.html", {
+        "request": request, "user": user, "contests": events, "sections": groups,
+        "selected": selected if selected in groups else "", "contest_status": contest_status,
+    })
 
 
 BANNER_PRESETS = {"auto", "cubes", "winter"}
@@ -4005,7 +4112,7 @@ def set_contest_banner(contest_id: int, request: Request, banner_mode: str = For
         raise HTTPException(status_code=404, detail="Contest not found")
     require_contest_manager(user, contest, db)
     commit_contest_banner(db, request, user, contest, banner_mode, banner_image)
-    return RedirectResponse(url=f"/contests/{contest_id}?banner_saved=1", status_code=303)
+    return RedirectResponse(url=f"/contests/{contest_id}/manage?saved=banner", status_code=303)
 
 
 @app.get("/contests/{contest_id}/banner")
@@ -4037,42 +4144,74 @@ def editorial_image(contest_id: int, filename: str, request: Request, db: Sessio
 
 @app.get("/contests/{contest_id}", response_class=HTMLResponse)
 def contest_detail(contest_id: int, request: Request, db: Session = Depends(get_db)):
-    user = get_current_user(request, db)
-    contest = db.query(Contest).filter(Contest.id == contest_id).first()
+    return render_contest(request, db, contest_id, managing=False)
+
+
+@app.get("/contests/{contest_id}/manage", response_class=HTMLResponse)
+def manage_contest(contest_id: int, request: Request, db: Session = Depends(get_db)):
+    return render_contest(request, db, contest_id, managing=True)
+
+
+def render_contest(request, db, contest_id, *, managing):
+    user = require_login(request, db) if managing else get_current_user(request, db)
+    contest = db.get(Contest, contest_id)
     if contest is None:
         raise HTTPException(status_code=404, detail="Contest not found")
     require_group_contest_access(user, contest, db)
-
-    problem_list_visible = can_view_contest_problem_list(user, contest)
+    if managing:
+        require_contest_manager(user, contest, db)
+    manager = can_manage_contest(user, contest, db)
+    group_contest = db.query(GroupContest).filter_by(contest_id=contest.id).first()
+    problem_list_visible = managing or can_view_contest_problem_list(user, contest)
+    problem_editable = managing and not contest_is_closed(contest) and not (
+        contest.is_exam_mode and contest_has_started(contest) and not user.is_admin)
+    ranking_visible = not managing and problem_list_visible and contest_ranking_visible_to(user, contest)
+    tabs = {"overview": "기본 설정", "problems": "문제 관리"} if managing else {"problems": "문제"}
+    if problem_editable:
+        tabs["add-problem"] = "문제 추가"
+    if ranking_visible:
+        tabs["ranking"] = "최종 순위" if contest_is_closed(contest) else "현재 순위"
     stats = []
     if problem_list_visible:
-        for link in contest.problem_links:
-            problem = link.problem
-            total = 0
-            if user:
-                total = db.query(Submission).filter(Submission.user_id == user.id, Submission.contest_id == contest.id, Submission.problem_id == problem.id).count()
-            stats.append({"link": link, "problem": problem, "total": total})
+        attempts = {}
+        if user:
+            rows = db.query(Submission.problem_id, func.count(Submission.id),
+                            func.sum(case((Submission.result == "AC", 1), else_=0))).filter(
+                Submission.user_id == user.id, Submission.contest_id == contest.id).group_by(Submission.problem_id)
+            attempts = {pid: (total, accepted) for pid, total, accepted in rows}
+        links = db.query(ContestProblem).options(joinedload(ContestProblem.problem)).filter_by(
+            contest_id=contest.id).order_by(ContestProblem.order_index, ContestProblem.problem_id).all()
+        for link in links:
+            total, accepted = attempts.get(link.problem_id, (0, 0))
+            stats.append({"link": link, "problem": link.problem, "total": total, "solved": bool(accepted)})
 
     questions_query = db.query(ContestQuestion).filter(ContestQuestion.contest_id == contest.id)
-    if not (user and user.is_admin):
+    if not managing:
         if user:
             questions_query = questions_query.filter((ContestQuestion.is_public == True) | (ContestQuestion.user_id == user.id))
         else:
             questions_query = questions_query.filter(ContestQuestion.is_public == True)
     questions = questions_query.order_by(ContestQuestion.id.desc()).all()
     freeze_cutoff = scoreboard_freeze_cutoff_for_user(user, contest)
-    rankings = build_contest_rankings(db, contest, freeze_cutoff=freeze_cutoff)
-    group_contest = db.query(GroupContest).filter(GroupContest.contest_id == contest.id).first()
-    contest_manage_allowed = bool(user and user.is_admin)
-    if group_contest and group_contest.group is not None and is_group_manager(user, group_contest.group, db):
-        contest_manage_allowed = True
+    rankings = build_contest_rankings(db, contest, freeze_cutoff=freeze_cutoff) if ranking_visible else []
     editorial_rows = db.query(ContestEditorial).filter(ContestEditorial.contest_id == contest.id).all()
     editorial_map = {row.problem_id: row for row in editorial_rows}
     editorial_count = sum(1 for row in editorial_rows if (row.content or row.image_path))
-    editorial_visible = contest_editorial_visible_to(user, contest, editorial_count)
+    editorial_visible = managing or (contest_is_closed(contest) and editorial_count > 0)
+    tabs["questions"] = "질문 관리" if managing else "질문"
+    if editorial_visible:
+        tabs["editorials"] = "해설 관리" if managing else "해설"
+    if managing:
+        tabs["operations"] = "운영 및 자료"
+    tab = request.query_params.get("tab", "")
+    if tab not in tabs:
+        tab = next(iter(tabs))
+    need_catalog = tab == "add-problem" and problem_editable
 
-    return templates.TemplateResponse("contest_detail.html", {
-        "banner_style": banner_style(contest) if contest.is_public or contest_manage_allowed else "cubes",
+    return templates.TemplateResponse("contest_manage.html" if managing else "contest_detail.html", {
+        "tabs": tabs, "tab": tab, "managing": managing, "problem_editable": problem_editable,
+        "manager": manager, "can_manage_contest": managing,
+        "banner_style": banner_style(contest) if contest.is_public or manager else "cubes",
         "request": request,
         "user": user,
         "contest": contest,
@@ -4089,7 +4228,7 @@ def contest_detail(contest_id: int, request: Request, db: Session = Depends(get_
         "scoreboard_freeze_start": contest_freeze_start_time(contest),
         "ranking_links": sorted([link for link in contest.problem_links if not link.exclude_from_ranking], key=lambda link: (link.order_index, link.problem_id)),
         "score_mode": bool(getattr(contest, "score_enabled", False)),
-        "ranking_visible": contest_ranking_visible_to(user, contest),
+        "ranking_visible": ranking_visible,
         "contest_closed": contest_is_closed(contest),
         "contest_started": contest_has_started(contest),
         "contest_status": contest_status,
@@ -4097,12 +4236,11 @@ def contest_detail(contest_id: int, request: Request, db: Session = Depends(get_
         "editorial_map": editorial_map,
         "editorial_visible": editorial_visible,
         "editorial_count": editorial_count,
-        "can_manage_contest": contest_manage_allowed,
         "can_create_new_contest_problem": can_create_group_contest_problem(user, group_contest.group, db) if group_contest else bool(user and user.is_admin),
         "public_problems": (
             db.query(Problem).filter(Problem.is_public == True, Problem.is_contest_only == False).order_by(Problem.id.asc()).all()
-            if contest_manage_allowed and group_contest is not None and not (user and user.is_admin)
-            else (db.query(Problem).order_by(Problem.is_contest_only.asc(), Problem.id.asc()).all() if contest_manage_allowed else [])
+            if need_catalog and group_contest is not None and not (user and user.is_admin)
+            else (db.query(Problem).order_by(Problem.is_contest_only.asc(), Problem.id.asc()).all() if need_catalog else [])
         ),
     })
 
@@ -4178,7 +4316,7 @@ def update_contest_editorial(contest_id: int, problem_id: int, request: Request,
         editorial.image_path = new_image_path
     editorial.updated_at = now()
     db.commit()
-    return RedirectResponse(url=f"/contests/{contest_id}#editorials", status_code=303)
+    return RedirectResponse(url=f"/contests/{contest_id}/manage?tab=editorials", status_code=303)
 
 
 @app.post("/contests/{contest_id}/questions/new")
@@ -4190,9 +4328,12 @@ def create_question(contest_id: int, request: Request, problem_id: str = Form(""
     require_group_contest_access(user, contest, db)
     require_contest_editable(contest)
     pid = int(problem_id) if problem_id.strip().isdigit() else None
+    if pid is not None and (not can_view_contest_problem_list(user, contest)
+                            or not db.get(ContestProblem, (contest.id, pid))):
+        raise HTTPException(status_code=400, detail="목록에 있는 문제를 선택해 주세요.")
     db.add(ContestQuestion(contest_id=contest.id, problem_id=pid, user_id=user.id, content=content, is_public=False))
     db.commit()
-    return RedirectResponse(url=f"/contests/{contest.id}", status_code=303)
+    return RedirectResponse(url=f"/contests/{contest.id}?tab=questions", status_code=303)
 
 
 @app.post("/admin/questions/{question_id}/answer")
@@ -4209,7 +4350,7 @@ def answer_question(question_id: int, request: Request, answer: str = Form(...),
     question.is_public = is_public == "on"
     question.answered_at = now()
     db.commit()
-    return RedirectResponse(url=f"/contests/{question.contest_id}", status_code=303)
+    return RedirectResponse(url=f"/contests/{question.contest_id}/manage?tab=questions", status_code=303)
 
 
 
@@ -4488,6 +4629,9 @@ def restore_backup_zip(db: Session, backup_bytes: bytes, *, progress=None) -> No
         model_by_table = {model.__tablename__: model for model in BACKUP_MODEL_LIST}
         restored = {}
         for table in Base.metadata.sorted_tables:
+            if table.name == SignupChallenge.__tablename__:
+                restored[table.name] = []
+                continue
             model = model_by_table[table.name]
             table_path = f"db/{table.name}.json"
             # Backups predating site themes restore to the original design.
@@ -6230,14 +6374,20 @@ def bulk_add_existing_group_members(group_id: int, request: Request, csv_text: s
 
 
 @app.post("/groups/{group_id}/members/bulk-create")
-def bulk_create_group_members(group_id: int, request: Request, csv_text: str = Form(""), csv_file: UploadFile | None = File(None), confirm_text: str = Form(""), db: Session = Depends(get_db)):
+def bulk_create_group_members(group_id: int, request: Request, csv_text: str = Form(""), csv_file: UploadFile | None = File(None), confirm_text: str = Form(""), school_consent: str = Form(""), db: Session = Depends(get_db)):
     user = require_login(request, db)
     require_confirm_text(confirm_text, "bulk_create")
+    if school_consent != signup.VERSION:
+        raise HTTPException(status_code=400, detail="학생 정보 처리 근거와 사전 동의를 확인해 주세요.")
+    audit_log(db, request, user, "school_consent", "user", None, f"학생 계정 생성 사전 절차 확인 · {signup.VERSION}")
     group = db.query(Group).filter(Group.id == group_id).first()
     if group is None:
         raise HTTPException(status_code=404, detail="Group not found")
     require_group_owner_or_admin(user, group)
     require_school_group_member_admin(user, group, db)
+    if school_consent != signup.VERSION:
+        raise HTTPException(status_code=400, detail="학생 계정 생성에 필요한 사전 절차를 확인해 주세요.")
+    audit_log(db, request, user, "school_consent", "group", group.id, f"학생 계정 생성 사전 절차 확인 · {signup.VERSION}")
     created_users = 0
     added_members = 0
     skipped = 0
@@ -6250,7 +6400,7 @@ def bulk_create_group_members(group_id: int, request: Request, csv_text: str = F
             continue
         target = db.query(User).filter(User.username == row["username"]).first()
         if target is None:
-            target = User(username=row["username"], password_hash=hash_password(row["password"]), full_name=row["full_name"], student_id=row["student_id"], must_change_password=True)
+            target = User(username=row["username"], password_hash=hash_password(row["password"]), full_name=row["full_name"], student_id=row["student_id"], must_change_password=True, policy_version="school-pending")
             db.add(target)
             db.flush()
             created_users += 1
@@ -6825,6 +6975,9 @@ def new_contest_page(request: Request, db: Session = Depends(get_db)):
 @app.post("/admin/contests/new")
 def create_contest(request: Request, banner_mode: str = Form("auto"), banner_image: UploadFile | None = File(None), title: str = Form(...), description: str = Form(...), start_time: str = Form(...), end_time: str = Form(...), problem_ids: list[int] = Form(default=[]), problem_order: str = Form(""), is_exam_mode: str | None = Form(None), hide_ranking: str | None = Form(None), score_enabled: str | None = Form(None), scoreboard_freeze_enabled: str | None = Form(None), scoreboard_freeze_minutes: int = Form(0), result_display_mode: str = Form("full"), private: str | None = Form(None), db: Session = Depends(get_db)):
     user = require_admin(request, db)
+    title = title.strip()
+    if not title or len(title) > 200 or not title.isprintable():
+        return render_contest_form(request, user, db, start_time, end_time, "대회 제목을 1~200자로 입력해 주세요.", private=private)
     if is_exam_mode == "on":
         return render_contest_form(request, user, db, start_time, end_time, "시험/평가 모드는 학교 분반 승인 그룹의 그룹 대회에서만 사용할 수 있습니다.", private=private)
     try:
@@ -6866,6 +7019,25 @@ def create_contest(request: Request, banner_mode: str = Form("auto"), banner_ima
     return RedirectResponse(url=f"/contests/{contest.id}", status_code=303)
 
 
+@app.post("/admin/contests/{contest_id}/title")
+def rename_contest(contest_id: int, request: Request, title: str = Form(""), db: Session = Depends(get_db)):
+    user = require_login(request, db)
+    contest = db.query(Contest).filter_by(id=contest_id).with_for_update().first()
+    if not contest:
+        raise HTTPException(status_code=404, detail="Contest not found")
+    require_contest_manager(user, contest, db)
+    title = title.strip()
+    if not title or len(title) > 200 or not title.isprintable():
+        raise HTTPException(status_code=400, detail="대회 제목은 한 줄로 1~200자까지 입력해 주세요.")
+    previous = contest.title
+    contest.title = title
+    db.query(GroupContest).filter_by(contest_id=contest_id).update(
+        {GroupContest.title: title}, synchronize_session=False)
+    audit_log(db, request, user, "contest_title", "contest", contest.id, f"{previous} → {title}")
+    db.commit()
+    return RedirectResponse(f"/contests/{contest_id}/manage?saved=title", status_code=303)
+
+
 @app.post("/admin/contests/{contest_id}/settings")
 def update_contest_settings(contest_id: int, request: Request, is_exam_mode: str | None = Form(None), hide_ranking: str | None = Form(None), is_public: str | None = Form(None), score_enabled: str | None = Form(None), scoreboard_freeze_enabled: str | None = Form(None), scoreboard_freeze_minutes: int = Form(0), start_time: str = Form(""), end_time: str = Form(""), db: Session = Depends(get_db)):
     user = require_login(request, db)
@@ -6905,7 +7077,7 @@ def update_contest_settings(contest_id: int, request: Request, is_exam_mode: str
     contest.result_display_mode = "full"
     audit_log(db, request, user, "contest_settings", "contest", contest.id, f"대회 설정 변경: {contest.title}")
     db.commit()
-    return RedirectResponse(url=f"/contests/{contest.id}", status_code=303)
+    return RedirectResponse(url=f"/contests/{contest.id}/manage?saved=settings", status_code=303)
 
 
 def site_contest_for_update(db: Session, contest_id: int) -> Contest:
@@ -6925,7 +7097,7 @@ def set_contest_visibility(contest_id: int, request: Request, visibility: str = 
     contest.is_public = visibility == "public"
     audit_log(db, request, user, "contest_visibility", "contest", contest.id, f"{contest.title} ({visibility})")
     db.commit()
-    return RedirectResponse(url=f"/contests/{contest_id}", status_code=303)
+    return RedirectResponse(url=f"/contests/{contest_id}/manage?tab=operations", status_code=303)
 
 
 @app.post("/admin/contests/{contest_id}/delete")
@@ -6955,7 +7127,7 @@ def end_contest(contest_id: int, request: Request, confirm_text: str = Form(""),
     contest.end_time = now()
     audit_log(db, request, user, "contest_end", "contest", contest.id, f"대회 종료: {contest.title}")
     db.commit()
-    return RedirectResponse(url=f"/contests/{contest.id}", status_code=303)
+    return RedirectResponse(url=f"/contests/{contest.id}/manage?tab=operations", status_code=303)
 
 
 @app.post("/admin/contests/{contest_id}/add-existing-problem")
@@ -6976,7 +7148,7 @@ def add_existing_problem(contest_id: int, request: Request, problem_id: int = Fo
     if link:
         link.score = max(0, min(int(score), 100000))
     db.commit()
-    return RedirectResponse(url=f"/contests/{contest.id}", status_code=303)
+    return RedirectResponse(url=f"/contests/{contest.id}/manage?tab=problems", status_code=303)
 
 
 @app.post("/admin/contests/{contest_id}/add-new-problem")
@@ -7040,7 +7212,7 @@ def add_new_contest_problem(contest_id: int, request: Request, problem_id: str =
         if group_contest is not None:
             problem.display_code = build_group_contest_problem_code(group_contest.group_id, contest.id, link.label)
     db.commit()
-    return RedirectResponse(url=f"/contests/{contest.id}#problems", status_code=303)
+    return RedirectResponse(url=f"/contests/{contest.id}/manage?tab=problems", status_code=303)
 
 
 @app.post("/groups/{group_id}/problems/{problem_id}/request-public-review")
@@ -7113,7 +7285,7 @@ def update_contest_problem_score(contest_id: int, problem_id: int, request: Requ
         raise HTTPException(status_code=404, detail="Contest problem not found")
     link.score = max(0, min(int(score), 100000))
     db.commit()
-    return RedirectResponse(url=f"/contests/{contest_id}#problems", status_code=303)
+    return RedirectResponse(url=f"/contests/{contest_id}/manage?tab=problems", status_code=303)
 
 
 @app.post("/admin/contests/{contest_id}/problems/{problem_id}/toggle-ranking")
@@ -7128,7 +7300,7 @@ def toggle_contest_problem_ranking(contest_id: int, problem_id: int, request: Re
         raise HTTPException(status_code=404, detail="Contest problem not found")
     link.exclude_from_ranking = not link.exclude_from_ranking
     db.commit()
-    return RedirectResponse(url=f"/contests/{contest_id}#problems", status_code=303)
+    return RedirectResponse(url=f"/contests/{contest_id}/manage?tab=problems", status_code=303)
 
 
 @app.post("/admin/contests/{contest_id}/reorder-problems")
@@ -7155,7 +7327,7 @@ def reorder_contest_problems(contest_id: int, request: Request, ordered_problem_
         link_by_problem_id[problem_id].order_index = index
         link_by_problem_id[problem_id].label = index_to_label(index)
     db.commit()
-    return RedirectResponse(url=f"/contests/{contest.id}#problems", status_code=303)
+    return RedirectResponse(url=f"/contests/{contest.id}/manage?tab=problems", status_code=303)
 
 
 
@@ -7752,9 +7924,12 @@ def parse_user_bulk_csv(csv_text: str) -> list[dict]:
 
 
 @app.post("/admin/users/bulk-create")
-def admin_bulk_create_users(request: Request, csv_text: str = Form(""), csv_file: UploadFile | None = File(None), confirm_text: str = Form(""), db: Session = Depends(get_db)):
+def admin_bulk_create_users(request: Request, school_consent: str = Form(""), csv_text: str = Form(""), csv_file: UploadFile | None = File(None), confirm_text: str = Form(""), db: Session = Depends(get_db)):
     user = require_admin(request, db)
     require_confirm_text(confirm_text, "bulk_create")
+    if school_consent != signup.VERSION:
+        raise HTTPException(status_code=400, detail="학생 정보 처리 근거와 사전 동의를 확인해 주세요.")
+    audit_log(db, request, user, "school_consent", "user", None, f"학생 계정 생성 사전 절차 확인 · {signup.VERSION}")
     created = 0
     skipped = 0
     for row in parse_user_bulk_csv(read_csv_text(csv_text, csv_file)):
@@ -7764,7 +7939,7 @@ def admin_bulk_create_users(request: Request, csv_text: str = Form(""), csv_file
         if db.query(User).filter(User.username == row["username"]).first():
             skipped += 1
             continue
-        db.add(User(username=row["username"], password_hash=hash_password(row["password"]), full_name=row["full_name"], student_id=row["student_id"], must_change_password=True))
+        db.add(User(username=row["username"], password_hash=hash_password(row["password"]), full_name=row["full_name"], student_id=row["student_id"], must_change_password=True, policy_version="school-pending"))
         created += 1
     db.commit()
     users = db.query(User).order_by(User.id.asc()).all()
