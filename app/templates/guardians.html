@@ -1,16 +1,23 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="reading">
-    <h1>법정대리인 동의 확인</h1>
-    <div class="box">
-        <p>운영팀 메일로 받은 원본 회신에서 발신 주소, 요청 번호, 법정대리인 자격과 명시적 동의 문구를 확인하세요. 자격이 불분명하면 승인을 보류하고 확인하세요. 신분증이나 아동의 신상 정보는 받지 마세요.</p>
-        {% if request.query_params.get('sent') == '1' %}<p role="status">법정대리인에게 가입 코드를 보냈습니다.</p>{% endif %}
-        <form method="post" action="/admin/guardians" autocomplete="off">
-            <label for="email">회신한 이메일</label><input id="email" type="email" name="email" required>
-            <label for="ref">메일의 요청 번호</label><input id="ref" name="reference" required maxlength="24">
-            <label><input type="checkbox" name="confirmed" value="yes" required> 법정대리인의 자격과 가입 및 개인정보 수집·이용에 대한 동의 회신을 확인했습니다.</label>
-            <button type="submit">확인 후 가입 코드 발송</button>
-        </form>
-    </div>
+<h2>법정대리인 동의 확인</h2>
+<p class="hint">메일 소유만으로는 보호자 관계를 확인할 수 없어요. 신청자가 알려 준 다른 주소 대신 학교의 기존 연락 경로나 대면으로 관계를 확인하세요.</p>
+{% if request.query_params.get('sent') == '1' %}<p role="status" class="info-box">법정대리인에게 가입 코드를 보냈습니다.</p>{% endif %}
+<section class="box work-form">
+    <h3>원본 회신 대조</h3>
+    <form method="post" action="/admin/guardians" autocomplete="off">
+        <div class="field-pair">
+            <label>법정대리인 회신 이메일<input type="email" name="email" required></label>
+            <label>메일의 요청 번호<input name="reference" required pattern="[0-9a-f]{24}" maxlength="24"></label>
+        </div>
+        <label>법정대리인 관계 확인 방법<select name="relationship" required>
+            <option value="">확인한 방법 선택</option>
+            <option value="school">학교에 등록된 연락처를 통한 확인</option>
+            <option value="in_person">대면 확인</option>
+        </select></label>
+        <p class="hint">관계를 확인할 수 없다면 승인을 보류하세요. 신분증 사본이나 아동의 신상 정보는 받지 마세요.</p>
+        <label><input type="checkbox" name="confirmed" value="yes" required> 법정대리인 자격과 가입 및 개인정보 수집·이용에 대한 명시적인 동의 회신을 확인했습니다.</label>
+        <button type="submit">확인 후 가입 코드 발송</button>
+    </form>
 </section>
 {% endblock %}

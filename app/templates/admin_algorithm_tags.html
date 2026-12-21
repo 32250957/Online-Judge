@@ -5,7 +5,8 @@
 {% if error %}<div class="error-box">{{ error }}</div>{% endif %}
 {% if message %}<div class="success-box">{{ message }}</div>{% endif %}
 
-<section class="box">
+<nav class="work-tabs" data-workspace="algorithm_tags" aria-label="작업 선택"></nav>
+<section class="box" data-panel="algorithm_tags" id="new" data-label="새 태그">
     <h3>새 태그 추가</h3>
     <form method="post" action="/admin/algorithm-tags" class="grid two compact-fields">
         <div><label>표시 이름</label><input type="text" name="name" placeholder="예: 다이나믹 프로그래밍" required></div>
@@ -17,26 +18,25 @@
     </form>
 </section>
 
-<section class="box">
+<section class="box" data-panel="algorithm_tags" id="tags" data-label="태그 목록" data-initial>
     <h3>등록된 태그</h3>
     <table>
         <thead><tr><th>순서</th><th>키</th><th>이름</th><th>상태</th><th>설명</th><th>관리</th></tr></thead>
         <tbody>
         {% for tag in tags %}
         <tr>
-            <form method="post" action="/admin/algorithm-tags/{{ tag.id }}/edit">
-                <td><input type="number" name="order_index" value="{{ tag.order_index }}" class="short-input"></td>
-                <td><code>{{ tag.key }}</code></td>
-                <td><input type="text" name="name" value="{{ tag.name }}" required></td>
-                <td><label><input type="checkbox" name="is_active" {% if tag.is_active %}checked{% endif %}> 활성</label></td>
-                <td><input type="text" name="description" value="{{ tag.description }}"></td>
-                <td class="inline-actions">
-                    <button type="submit">저장</button>
-            </form>
-                    <form method="post" action="/admin/algorithm-tags/{{ tag.id }}/delete" class="inline-actions" onsubmit="return confirm('이 태그를 삭제할까요? 기존 문제의 태그 문자열에서는 제거되지 않을 수 있습니다.');">
-                        <button type="submit" class="danger">삭제</button>
-                    </form>
-                </td>
+            <td><form id="tag-{{ tag.id }}" method="post" action="/admin/algorithm-tags/{{ tag.id }}/edit"></form>
+                <input form="tag-{{ tag.id }}" type="number" name="order_index" value="{{ tag.order_index }}" aria-label="순서"></td>
+            <td><code>{{ tag.key }}</code></td>
+            <td><input form="tag-{{ tag.id }}" type="text" name="name" value="{{ tag.name }}" required aria-label="태그 이름"></td>
+            <td><label><input form="tag-{{ tag.id }}" type="checkbox" name="is_active" {% if tag.is_active %}checked{% endif %}> 활성</label></td>
+            <td><input form="tag-{{ tag.id }}" type="text" name="description" value="{{ tag.description }}" aria-label="설명"></td>
+            <td><button type="submit" form="tag-{{ tag.id }}">저장</button>
+                <form method="post" action="/admin/algorithm-tags/{{ tag.id }}/delete">
+                    <label><input type="checkbox" required> 삭제 확인</label>
+                    <button type="submit" class="danger">삭제</button>
+                </form>
+            </td>
         </tr>
         {% else %}
         <tr><td colspan="6">등록된 태그가 없습니다.</td></tr>

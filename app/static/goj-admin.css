@@ -11,9 +11,7 @@
 .page-title h1,.admin-nav + h2,.page-title h2 { font-size:clamp(1.35rem,3vw,1.8rem) }
 main .box { margin-block:16px }
 main .box h3 { margin:0 0 16px; font-size:1.07rem }
-main summary { cursor:pointer; font-weight:600; color:var(--secondary) }
 main summary:hover,main details[open]>summary { color:var(--violet) }
-main details[open]>summary { margin-bottom:14px }
 main input:not([type=radio],[type=checkbox]),main select { width:100%; min-width:0; max-width:100% }
 main table :is(input,select) { min-width:80px }
 main :is(th,td) { padding:10px 12px; height:46px; font-size:.88rem; vertical-align:middle }
@@ -25,16 +23,11 @@ main .filter-grid,main .filter-form:not(.horizontal-filter) { display:grid; grid
 main .filter-grid label { display:block; margin:0 0 6px }
 main .horizontal-filter>div { flex:1 1 180px }
 main .horizontal-filter .filter-actions { flex:0 0 auto }
-main .admin-user-tools details { border-top:1px solid var(--rule); margin-top:16px; padding-top:15px }
 main .bulk-actions { display:flex; align-items:center; margin-bottom:16px; padding:14px }
 main .bulk-actions input[name=new_password] { width:155px; margin-left:auto }
 main .bulk-actions button { margin:0; padding:8px 12px }
 main .user-list :is(th,td) { white-space:nowrap }
-main .user-list .user-row details[open] { min-width:210px; white-space:normal }
-main .user-list .user-row form { display:grid; gap:8px; margin-block:8px }
-main .user-row .stacked-inline-form { padding-top:10px; border-top:1px solid var(--rule) }
 main .user-row button { margin:0 }
-main .user-row td:last-child summary { color:var(--violet) }
 .overview-numbers,.ops-links,.batch-tools { display:grid; gap:14px; margin-bottom:20px }
 .overview-numbers { grid-template-columns:repeat(5,minmax(0,1fr)) }
 .overview-numbers a { padding:17px 20px; color:var(--muted); font-size:.89rem }
@@ -90,4 +83,73 @@ main .admin-task,.batch-tools .box { padding:16px var(--pad); margin:10px 0 }
     .page-title .btn { padding-inline:12px }
     main .bulk-actions input[name=new_password] { margin-left:0; flex:1 1 140px }
     main .grid.two { grid-template-columns:minmax(0,1fr) }
+}
+
+/* In-page navigation and edit forms. Tables keep their own scroll area. */
+.work-tabs { position:relative; display:flex; gap:6px; margin:20px 0; max-width:100%; overflow:auto; scrollbar-width:thin; border-bottom:1px solid var(--rule); padding-bottom:10px }
+.work-tabs:empty { display:none }
+.work-tabs a { flex:none; padding:9px 14px; color:var(--secondary); font-weight:600; font-size:.91rem; border-radius:10px; border:1px solid transparent }
+.work-tabs a[aria-current],.work-tabs a:hover { background:var(--on); border-color:var(--rule); color:var(--ink) }
+.work-tabs a[aria-current] { box-shadow:inset 0 -3px var(--lime) }
+.work-tabs a:focus-visible { outline:2px solid var(--violet); outline-offset:-3px }
+main [data-panel][hidden],main [data-case][hidden],main .problem-editor:has(> [data-panel]):not(:has(> [data-panel]:not([hidden]))) { display:none }
+main [data-panel] { min-width:0; scroll-margin-top:110px; overflow-wrap:anywhere }
+main .box:has(>table),main .card.scroll { overflow-x:auto; max-width:100%; scrollbar-width:thin }
+main .box>table { display:table; min-width:100%; margin:0 }
+main .box>table :is(th,td) { overflow-wrap:normal }
+main .box>table td button { white-space:nowrap }
+main .admin-user-tools { display:block }
+main .bulk-actions input[name=confirm_text] { width:185px }
+main .member-heading,.work-save { display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap }
+.member-heading a { color:var(--violet); font-size:.88rem }
+.member-heading h2 { margin:8px 0 0 }
+.member-heading small { color:var(--muted); font-size:.94rem }
+main .work-form,main .box[data-panel] { padding:clamp(16px,2.1vw,28px) }
+main :is(.work-form,.box[data-panel])>h3 { font-size:1.15rem; padding-bottom:16px; border-bottom:1px solid var(--rule) }
+main .work-form form+form,main .editor-note { margin-top:22px; border-top:1px solid var(--rule); padding-top:18px }
+main .work-form:not(#basic) { max-width:1000px }
+main :is(.work-form,.box[data-panel],.reading) label:not(.tag-check-item,.inline-check) { display:block; font-size:.92rem; font-weight:550; margin:16px 0 7px; color:var(--secondary); line-height:1.6 }
+main :is(.work-form,.box[data-panel],.reading) label>input:not([type=checkbox]),main label>textarea,main label>select { display:block; margin-top:6px }
+main :is(.work-form,.box[data-panel],.reading) label:has(>input[type=checkbox]) { display:flex; gap:8px; align-items:center; cursor:pointer }
+main [type=checkbox] { accent-color:var(--violet); width:16px; height:16px; flex:none; margin:0 }
+main .work-form textarea { min-height:132px; resize:vertical; width:100%; line-height:1.75; margin:0 }
+main .work-form #case-picker { max-width:400px }
+main .work-form#statement textarea[name=description] { min-height:220px }
+main :is(#examples,#test-data,#testcases) textarea { font-family:ui-monospace,monospace; tab-size:4 }
+main .field-pair, .case-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 20px }
+main .case-metrics { grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px }
+.case-metrics div { border-radius:10px; padding:12px 16px; background:var(--ctrl) }
+.case-metrics dt { color:var(--muted); font-size:.85rem }
+.case-metrics dd { margin:6px 0 0; font-size:1.18rem; font-weight:650 }
+main .problem-editor { margin:0; min-width:0 }
+main .problem-desk .work-form { max-width:none; margin:0 }
+.work-save { margin-top:16px; padding:4px 0 18px }
+.work-save button { margin:0 }
+main .tag-check-grid { display:flex; flex-wrap:wrap; gap:7px; max-height:none; padding:0; background:none; border:none }
+main .tag-check-grid .tag-check-item { margin:0; display:flex; gap:8px; align-items:center; padding:8px 12px; border-radius:9px; border:1px solid var(--rule); font-size:.86rem }
+main .tag-check-grid .tag-check-item:has(:checked) { border-color:var(--violet) }
+main .verify-action { border-left:3px solid var(--violet); background:var(--ctrl); padding:14px; border-radius:6px }
+.verify-action strong { color:var(--violet) }
+main .verify-action input { max-width:360px }
+main #tags input[name="name"], main #tags input[name="description"] { min-width:145px }
+main #tags input[name="order_index"] { min-width:86px }
+main .problem-status-panel .danger-text { color:var(--red) }
+main .work-form:has(>form) { margin-inline:0 }
+main .work-form label+button,main .work-form div+button { margin-top:18px }
+main .ops-foot form { display:flex; gap:10px; align-items:center; flex-wrap:wrap }
+main #new .stacked-inline-form { display:grid; gap:14px; grid-template-columns:repeat(2,minmax(0,1fr)) }
+main #new .stacked-inline-form button { justify-self:start; margin:0 }
+@media(min-width:1100px) {
+    .problem-desk { display:grid; gap:0 24px; grid-template-columns:188px minmax(0,1fr); align-items:start }
+    .problem-desk .work-tabs { display:flex; flex-direction:column; margin:0; padding:0; border:none }
+    .problem-desk .work-tabs a[aria-current] { box-shadow:inset 3px 0 var(--lime) }
+    .problem-desk > :not(nav) { grid-column:2 }
+}
+@media(max-width:660px) {
+    main .case-metrics { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    main .field-pair, main #new .stacked-inline-form { grid-template-columns:minmax(0,1fr) }
+    main .bulk-actions > * { flex:auto }
+    .work-tabs a { padding:9px 10px; font-size:.86rem }
+    .work-save button { width:100% }
+    main .work-form :is(.preview-grid,.grid.two) { grid-template-columns:minmax(0,1fr) }
 }

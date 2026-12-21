@@ -25,7 +25,8 @@
     </dl>
     <div class="row ops-foot">
         <a href="/admin/worker">워커 상세 →</a>
-        <form method="post" action="/admin/judge-queue/requeue-stuck" onsubmit="return confirm('멈춘 채점을 다시 큐에 등록할까요?')">
+        <form method="post" action="/admin/judge-queue/requeue-stuck">
+            <label><input type="checkbox" required> 재등록 확인</label>
             <button type="submit" class="secondary">멈춘 채점 복구</button>
         </form>
     </div>
@@ -46,8 +47,9 @@
 </div>
 <section class="task-list">
     <h2>그룹 운영</h2>
-<details id="active-groups" class="box admin-task"{% if active_groups %} open{% endif %}>
-    <summary>현재 대회 진행 중인 그룹 <span class="pill violet">{{ active_groups|length }}</span></summary>
+    <nav class="work-tabs" aria-label="그룹 운영" data-workspace="groups"></nav>
+<section id="active-groups" class="box admin-task" data-panel="groups" data-label="진행 중 · {{ active_groups|length }}">
+    <h3>현재 대회 진행 중인 그룹 <span class="pill violet">{{ active_groups|length }}</span></h3>
     <table>
         <thead><tr><th>그룹</th><th>소유자</th><th>상태</th></tr></thead>
         <tbody>
@@ -58,10 +60,10 @@
         {% endfor %}
         </tbody>
     </table>
-</details>
+</section>
 
-<details id="reviews" class="box admin-task"{% if public_review_problems %} open{% endif %}>
-    <summary>그룹 대회 문제 일반 공개 검토 <span class="pill violet">{{ public_review_problems|length }}</span></summary>
+<section id="reviews" class="box admin-task" data-panel="groups" data-label="공개 검토 · {{ public_review_problems|length }}">
+    <h3>그룹 대회 문제 일반 공개 검토 <span class="pill violet">{{ public_review_problems|length }}</span></h3>
     <table>
         <thead><tr><th>문제</th><th>출처 그룹</th><th>처리</th></tr></thead>
         <tbody>
@@ -79,10 +81,10 @@
         {% endfor %}
         </tbody>
     </table>
-</details>
+</section>
 
-<details id="school-requests" class="box admin-task"{% if school_group_pending %} open{% endif %}>
-    <summary>학교 분반 그룹 신청 <span class="pill violet">{{ school_group_pending|length }}</span></summary>
+<section id="school-requests" class="box admin-task" data-panel="groups" data-label="분반 신청 · {{ school_group_pending|length }}">
+    <h3>학교 분반 그룹 신청 <span class="pill violet">{{ school_group_pending|length }}</span></h3>
     <table>
         <thead><tr><th>그룹</th><th>소유자</th><th>신청 사유</th><th>첨부</th><th>처리</th></tr></thead>
         <tbody>
@@ -102,11 +104,11 @@
         {% endfor %}
         </tbody>
     </table>
-</details>
+</section>
 
 
-<details id="admin-group-contests" class="box admin-task"{% if admin_group_contests %} open{% endif %}>
-    <summary>그룹 대회 관리 <span class="pill violet">{{ admin_group_contests|length }}</span></summary>
+<section id="admin-group-contests" class="box admin-task" data-panel="groups" data-label="그룹 대회 · {{ admin_group_contests|length }}">
+    <h3>그룹 대회 관리 <span class="pill violet">{{ admin_group_contests|length }}</span></h3>
     <p class="hint">그룹이 삭제된 뒤 보존된 그룹 대회도 이곳에서만 확인할 수 있습니다.</p>
     <table>
         <thead><tr><th>그룹 내 번호</th><th>대회</th><th>그룹</th><th>상태</th><th>기간</th></tr></thead>
@@ -124,7 +126,7 @@
         {% endfor %}
         </tbody>
     </table>
-</details>
+</section>
 
 </section>
 <div class="box">
