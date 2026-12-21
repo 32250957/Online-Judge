@@ -33,7 +33,8 @@ trap rollback ERR
 for f in "${files[@]}"; do
     install -m644 "$f" "$dest/$f"
 done
-(cd "$dest" && runuser -u ojjudge -- /usr/bin/python3 -B -c 'import worker')
+cd "$dest"
+runuser -u ojjudge -- /usr/bin/python3 -B -c 'import worker'
 systemctl start oj-judge
 sleep 5
 systemctl is-active --quiet oj-judge
