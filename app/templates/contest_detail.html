@@ -6,6 +6,8 @@
         {% if manager %}<a class="btn secondary" href="/contests/{{ contest.id }}/manage">대회 관리 →</a>{% endif %}
     </div>
     {% include "partials/round_hero.html" %}
+    {% if preview %}<p class="pill">참가자 미리보기 · 현재 시각의 문제 및 순위 공개 범위입니다. 내 제출과 질문은 본인 기준입니다.</p>{% endif %}
+    {% include "partials/live_notice.html" %}
     <div class="round-info card">
         <div class="event-summary">
             <h2>{{ '시험 안내' if contest.is_exam_mode else '대회 안내' }}</h2>
@@ -45,8 +47,9 @@
         {% endif %}
     </section>
     {% elif tab == "ranking" %}
-    <section class="card">
+    <section class="card" data-live-report>
         <h2>{{ tabs.ranking }}</h2>
+        <p class="hint">★ 문제별 최초 정답{% if not contest_closed %} · 30초마다 갱신{% endif %}</p>
         {% if scoreboard_frozen %}<p class="pill">순위표 동결 중 · 종료 후 최종 결과가 공개됩니다.</p>{% endif %}
     <p class="hint">
         {% if score_mode %}
@@ -79,7 +82,7 @@
                 <td>{{ row.solved_count }}</td>
                 <td>{{ row.penalty }}</td>
                 {% for link in ranking_links %}
-                <td class="score-cell">{{ row.cells.get(link.problem_id, row.cells.get(link.problem_id|string, '')) if row.cells else '' }}</td>
+                <td class="score-cell">{% if link.problem_id in row.first %}<span class="pill green" title="최초 정답">★</span> {% endif %}{{ row.cells.get(link.problem_id, row.cells.get(link.problem_id|string, '')) if row.cells else '' }}</td>
                 {% endfor %}
             </tr>
             {% else %}

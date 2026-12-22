@@ -1,5 +1,4 @@
 from pathlib import Path
-from collections import Counter
 import os
 import secrets
 import json
@@ -14,12 +13,15 @@ import time
 import tempfile
 from urllib.parse import urlencode
 from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
 from typing import Optional
 from markupsafe import Markup, escape
 
-from fastapi import BackgroundTasks, FastAPI, Depends, Request, Form, HTTPException, UploadFile, File, Query
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi import (
+    BackgroundTasks, FastAPI, Depends, Request, Form, HTTPException, UploadFile, File, Query,
+)
+from fastapi.responses import (
+    FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -29,31 +31,97 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import SessionLocal, engine, Base
 from app.schema import ensure_postgresql_schema, repair_serial_sequences
-from app.time_utils import local_to_utc, utc_naive
-from app.models import User, AlgorithmTag, Problem, ProblemExample, ProblemNote, ProblemHint, Submission, Contest, ContestProblem, ContestQuestion, Group, GroupMember, Message, GroupJoinRequest, GroupProblemSet, GroupContest, GroupPractice, GroupProblemSetProblem, GroupPracticeProblem, JudgeJob, JudgeLog, AuditLog, ContestEditorial, BoardPost, BoardComment, ProfileAsset
+from app.time_utils import APP_TIMEZONE, local_to_utc, utc_naive
+from app.models import (
+    User, AlgorithmTag, Problem, ProblemExample, ProblemNote, ProblemHint, Submission, Contest,
+    ContestProblem, ContestQuestion, Group, GroupMember, Message, GroupJoinRequest,
+    GroupProblemSet, GroupContest, GroupPractice, GroupProblemSetProblem, GroupPracticeProblem,
+    JudgeJob, JudgeLog, AuditLog, ContestEditorial, BoardPost, BoardComment, ProfileAsset,
+)
 from app.security import hash_password, password_hash_needs_upgrade, verify_password
 from app.models import CodeRun, SiteAppearance, SignupChallenge, StudyEntry
-from app import signup, authoring, trials, classroom
+from app import signup, authoring, trials, classroom, class_actions, event_ops
 from tools.oj_ops import latest_automatic
 from sqlalchemy.exc import IntegrityError
 from app.site_appearance import (
-    THEMES, COLOR_MODES, appearance_snapshot, appearance_form,
-    validate_appearance, save_appearance,
+    THEMES, COLOR_MODES, appearance_snapshot, appearance_form, validate_appearance,
+    save_appearance,
 )
-from app.cases import case_lock
 from app.queue import expired_filter, recover_expired
-from app.languages import normalize_language, language_label, SUPPORTED_LANGUAGES, effective_time_limit_for_language
+from app.languages import normalize_language, language_label, SUPPORTED_LANGUAGES
 from app.services.domain import (
-    create_contest_with_problems,
-    create_group_contest as service_create_group_contest,
-    create_group_practice_with_problems,
-    delete_group_tree,
-    ensure_group_owner_membership,
-    link_existing_contest_to_group,
-    parse_problem_id_list,
+    create_contest_with_problems, create_group_contest as service_create_group_contest,
+    create_group_practice_with_problems, delete_group_tree, ensure_group_owner_membership,
+    link_existing_contest_to_group, parse_problem_id_list,
 )
 from fastapi.templating import Jinja2Templates
 from fastapi.exception_handlers import http_exception_handler
+
+from app.accounts import (
+    ACCOUNT_ALLOWED_HINT, ACCOUNT_CHARACTERS, count_active_group_members, csv_display_username,
+    deleted_username_for, display_username, validate_password_value, validate_username_value,
+)
+from app.calendar_kst import (
+    default_event_times, format_datetime_local, format_kst, format_plain_time, now,
+    parse_datetime_local, to_app_epoch_ms, utc_now,
+)
+from app.contest_scores import (
+    RANKING_CACHE, RANKING_CACHE_TTL_SECONDS, build_contest_rankings, build_contest_score_rows,
+    build_final_code_zip, contest_freeze_start_time, scoreboard_freeze_cutoff_for_user,
+    zip_response,
+)
+from app.contests import (
+    add_problem_to_contest, build_group_contest_problem_code, can_submit_in_contest,
+    can_view_contest_problem_list, contest_has_started, contest_is_closed, contest_period,
+    contest_phase_info, contest_status, format_seconds_korean, get_contest_link_for_submission,
+    index_to_label, require_contest_editable, resolve_contest_problem,
+)
+from app.grading import (
+    enqueue_submission, normalize_rejudge_language_filters, rejudge_submission,
+    rejudge_submissions_in_batches,
+)
+from app.notifications import (
+    audit_log, contest_participant_users, create_message, create_messages_for_users,
+    notify_group_members,
+)
+from app.permissions import (
+    active_group_contest_ids, can_create_group_contest_problem, can_edit_problem,
+    can_manage_contest, can_manage_problem_public_settings, can_manage_school_group_members,
+    can_view_group, collect_permission_summary, ensure_exam_mode_allowed_for_group,
+    ensure_site_contest_exam_mode_disabled, get_active_school_exam_lock, get_group_membership,
+    group_practice_is_closed, group_practice_is_open, is_approved_school_group, is_group_member,
+    is_group_owner_or_site_admin, require_contest_manager,
+    require_exam_problem_configuration_editable, require_group_contest_access,
+    require_group_contest_problem_create_allowed, require_group_owner_or_admin,
+    require_group_owner_or_site_admin, require_school_group_member_admin,
+    require_visible_submission, user_can_manage_group, validate_school_exam_contest_overlap,
+    visible_submissions_query,
+)
+from app.practice_board import (
+    build_practice_board, parse_id_list, practice_results, relabel_group_practice_items,
+    relabel_group_problemset_items,
+)
+from app.problem_data import (
+    normalize_algorithm_tag_key, problem_form_context, problem_tag_display_map, problem_tag_keys,
+    problem_tag_names, selected_algorithm_tags, active_algorithm_tags, allowed_language_labels,
+    append_problem_testcase, clean_problem_title, delete_problem_testcase,
+    language_allowed_for_problem, language_options_for_problem, language_time_limit_summary,
+    optional_time_limit, parse_allowed_languages, problem_dir, problem_effective_time_limit,
+    problem_status_badges, problem_title, read_problem_examples, read_problem_hints,
+    read_problem_notes, read_problem_testcases, read_problem_tests, save_problem_examples,
+    save_problem_files, save_problem_notes_and_hints, split_blocks, testcase_status_for_problem,
+    update_problem_testcase, validate_submission_payload, write_problem_testcases,
+)
+from app.profiles import (
+    build_user_profile_context, catalog_stats, current_solve_streak, profile_asset_earned,
+    profile_calendar, profile_solve_stats, rating_progress_summary, rating_solved_count_bonus,
+    recalculate_all_user_ratings, recalculate_user_rating, regular_submissions, streak_day_key,
+    tier_badge_html, tier_group, tier_name, tier_short, user_rating_summary,
+)
+from app.visitors import (
+    ACTIVE_VISITORS, ACTIVE_VISITOR_SESSION_KEY, active_guest_key, active_user_key,
+    count_active_visitors, register_active_visitor, unregister_active_visitor,
+)
 
 SUBMIT_BAN_SECONDS_DEFAULT = 10
 SESSION_MAX_AGE_SECONDS = int(os.getenv("SESSION_MAX_AGE_SECONDS", str(60 * 60 * 24 * 30)))
@@ -62,12 +130,6 @@ SESSION_REMEMBER_SECONDS = int(os.getenv("SESSION_REMEMBER_SECONDS", str(60 * 60
 CSRF_SESSION_KEY = "csrf_token"
 CSRF_FORM_FIELD = "csrf_token"
 UNSAFE_HTTP_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
-ACCOUNT_SYMBOLS = "`~!@#$%^&*|'\";:₩\\?"
-# Hex escapes keep punctuation literal in both Python and HTML pattern (Unicode sets).
-ACCOUNT_CHARACTERS = "[A-Za-z0-9" + "".join(f"\\u{ord(c):04x}" for c in ACCOUNT_SYMBOLS) + "]"
-ACCOUNT_ALLOWED_PATTERN = re.compile(ACCOUNT_CHARACTERS + "+")
-ACCOUNT_ALLOWED_HINT = f"영어 대소문자, 숫자, 특수문자 {' '.join(ACCOUNT_SYMBOLS)} 만 사용할 수 있습니다."
-DELETED_USERNAME_PREFIX = "Deleted_User_"
 BACKUP_DIR = Path(os.getenv("OJ_BACKUP_DIR", "backups"))
 BACKUP_MODEL_LIST = [
     User, AlgorithmTag, Problem, ProblemExample, ProblemNote, ProblemHint, Contest, ContestProblem,
@@ -76,450 +138,11 @@ BACKUP_MODEL_LIST = [
     GroupContest, JudgeJob, JudgeLog, AuditLog, BoardPost, BoardComment, ProfileAsset, Message, SiteAppearance, StudyEntry,
 ]
 BACKUP_RESTORE_CONFIRM_TEXT = "복구합니다"
-ACTIVE_VISITORS: dict[str, float] = {}
-ACTIVE_VISITOR_TTL_SECONDS = int(os.getenv("ACTIVE_VISITOR_TTL_SECONDS", "60"))
-ACTIVE_VISITOR_SESSION_KEY = "active_visitor_id"
 MAX_IMAGE_UPLOAD_BYTES = int(os.getenv("MAX_IMAGE_UPLOAD_BYTES", str(5 * 1024 * 1024)))
 MAX_PRIVATE_ATTACHMENT_BYTES = int(os.getenv("MAX_PRIVATE_ATTACHMENT_BYTES", str(10 * 1024 * 1024)))
 MAX_REQUEST_BODY_BYTES = int(os.getenv("MAX_REQUEST_BODY_BYTES", str(20 * 1024 * 1024)))
 SUBMIT_INTERVAL_SECONDS = max(0, int(os.getenv("OJ_SUBMIT_INTERVAL_SECONDS", "2")))
 MAX_PENDING_SUBMISSIONS = max(1, int(os.getenv("OJ_MAX_PENDING_SUBMISSIONS", "3")))
-
-
-def ensure_active_visitor_id(request: Request) -> str:
-    """동일 브라우저/세션의 비로그인 방문자를 하나로 묶기 위한 키를 보장한다."""
-    visitor_id = request.session.get(ACTIVE_VISITOR_SESSION_KEY)
-    if not visitor_id:
-        visitor_id = secrets.token_urlsafe(16)
-        request.session[ACTIVE_VISITOR_SESSION_KEY] = visitor_id
-    return str(visitor_id)
-
-
-def active_guest_key(visitor_id: str) -> str:
-    return f"guest:{visitor_id}"
-
-
-def active_user_key(user_id: int | str) -> str:
-    return f"user:{user_id}"
-
-
-def active_visitor_key(request: Request) -> str:
-    session_user_id = request.session.get("user_id")
-    visitor_id = ensure_active_visitor_id(request)
-    if session_user_id is not None:
-        # 로그인으로 전환된 같은 세션의 비로그인 기록은 즉시 제거한다.
-        ACTIVE_VISITORS.pop(active_guest_key(visitor_id), None)
-        return active_user_key(session_user_id)
-    return active_guest_key(visitor_id)
-
-
-def register_active_visitor(request: Request) -> int:
-    ACTIVE_VISITORS[active_visitor_key(request)] = time.time()
-    return count_active_visitors()
-
-
-def unregister_active_visitor(request: Request) -> None:
-    visitor_id = request.session.get(ACTIVE_VISITOR_SESSION_KEY)
-    if visitor_id:
-        ACTIVE_VISITORS.pop(active_guest_key(str(visitor_id)), None)
-    user_id = request.session.get("user_id")
-    if user_id is not None:
-        ACTIVE_VISITORS.pop(active_user_key(user_id), None)
-
-
-def count_active_visitors() -> int:
-    cutoff = time.time() - ACTIVE_VISITOR_TTL_SECONDS
-    stale_keys = [key for key, seen_at in ACTIVE_VISITORS.items() if seen_at < cutoff]
-    for key in stale_keys:
-        ACTIVE_VISITORS.pop(key, None)
-    return len(ACTIVE_VISITORS)
-
-
-def validate_username_value(username: str) -> str | None:
-    if not (4 <= len(username) <= 20):
-        return "아이디는 4자 이상 20자 이하로 입력해야 합니다."
-    if ACCOUNT_ALLOWED_PATTERN.fullmatch(username) is None:
-        return "아이디에는 " + ACCOUNT_ALLOWED_HINT
-    if username.startswith(DELETED_USERNAME_PREFIX):
-        return f"{DELETED_USERNAME_PREFIX}로 시작하는 아이디는 사용할 수 없습니다."
-    return None
-
-
-def validate_password_value(password: str) -> str | None:
-    if not (8 <= len(password) <= 128):
-        return "비밀번호는 8자 이상 128자 이하로 입력해야 합니다."
-    if "\x00" in password:
-        return "비밀번호에는 널 문자를 사용할 수 없습니다."
-    return None
-
-
-def deleted_username_for(user_id: int) -> str:
-    return f"{DELETED_USERNAME_PREFIX}{user_id}"
-
-
-def display_username(user: Optional[User]) -> str:
-    if user is None:
-        return "-"
-    if getattr(user, "is_deleted", False):
-        return "탈퇴한 사용자"
-    return user.username
-
-
-def csv_display_username(user: Optional[User], admin_detail: bool = True) -> str:
-    if user is None:
-        return ""
-    if getattr(user, "is_deleted", False):
-        return f"탈퇴한 사용자 ({user.username})" if admin_detail else "탈퇴한 사용자"
-    return user.username
-
-
-def active_user_query(db: Session):
-    return db.query(User).filter(User.is_deleted == False)  # noqa: E712
-
-
-def count_active_group_members(group: Group) -> int:
-    return sum(1 for member in (group.members or []) if member.user and not member.user.is_deleted and not member.user.is_admin)
-
-
-SOLVED_AC_TIER_NAMES = {
-    0: "Unrated",
-    1: "Bronze V", 2: "Bronze IV", 3: "Bronze III", 4: "Bronze II", 5: "Bronze I",
-    6: "Silver V", 7: "Silver IV", 8: "Silver III", 9: "Silver II", 10: "Silver I",
-    11: "Gold V", 12: "Gold IV", 13: "Gold III", 14: "Gold II", 15: "Gold I",
-    16: "Platinum V", 17: "Platinum IV", 18: "Platinum III", 19: "Platinum II", 20: "Platinum I",
-    21: "Diamond V", 22: "Diamond IV", 23: "Diamond III", 24: "Diamond II", 25: "Diamond I",
-    26: "Ruby V", 27: "Ruby IV", 28: "Ruby III", 29: "Ruby II", 30: "Ruby I",
-    31: "Master",
-}
-
-SOLVED_AC_TIER_THRESHOLDS = [
-    (3000, 31),
-    (2950, 30), (2900, 29), (2850, 28), (2800, 27), (2700, 26),
-    (2600, 25), (2500, 24), (2400, 23), (2300, 22), (2200, 21),
-    (2100, 20), (2000, 19), (1900, 18), (1750, 17), (1600, 16),
-    (1400, 15), (1250, 14), (1100, 13), (950, 12), (800, 11),
-    (650, 10), (500, 9), (400, 8), (300, 7), (200, 6),
-    (150, 5), (120, 4), (90, 3), (60, 2), (30, 1),
-]
-
-
-def tier_name(tier: int | None) -> str:
-    try:
-        value = int(tier or 0)
-    except (TypeError, ValueError):
-        value = 0
-    return SOLVED_AC_TIER_NAMES.get(value, "Unrated")
-
-
-def tier_group(tier: int | None) -> str:
-    try:
-        value = int(tier or 0)
-    except (TypeError, ValueError):
-        value = 0
-    if value >= 31:
-        return "master"
-    if value >= 26:
-        return "ruby"
-    if value >= 21:
-        return "diamond"
-    if value >= 16:
-        return "platinum"
-    if value >= 11:
-        return "gold"
-    if value >= 6:
-        return "silver"
-    if value >= 1:
-        return "bronze"
-    return "unrated"
-
-
-
-
-def tier_short(tier: int | None) -> str:
-    name = tier_name(tier)
-    if name == "Unrated":
-        return "UR"
-    roman_to_arabic = {"V": "5", "IV": "4", "III": "3", "II": "2", "I": "1"}
-    parts = name.split()
-    if len(parts) == 2:
-        return f"{parts[0][0]}{roman_to_arabic.get(parts[1], parts[1])}"
-    return name
-
-def tier_badge_html(tier: int | None, *, small: bool = False) -> Markup:
-    name = tier_name(tier)
-    cls = f"tier-text tier-{tier_group(tier)}"
-    if small:
-        cls += " tier-small"
-    return Markup(f'<span class="{cls}">{escape(name)}</span>')
-
-
-def rating_solved_count_bonus(solved_count: int) -> int:
-    if solved_count <= 0:
-        return 0
-    return round(200 * (1 - (0.997 ** solved_count)))
-
-
-def tier_from_rating(rating: int) -> int:
-    for threshold, tier in SOLVED_AC_TIER_THRESHOLDS:
-        if rating >= threshold:
-            return tier
-    return 0
-
-
-def user_rating_summary(db: Session, user_or_id) -> dict:
-    user_id = user_or_id.id if hasattr(user_or_id, "id") else int(user_or_id)
-    ac_rows = (
-        db.query(Problem.id, Problem.tier)
-        .join(Submission, Submission.problem_id == Problem.id)
-        .filter(Submission.user_id == user_id, Submission.result == "AC", Problem.is_contest_only == False)  # noqa: E712
-        .distinct()
-        .all()
-    )
-    tier_values = sorted([max(0, min(30, int(row[1] or 0))) for row in ac_rows], reverse=True)
-    top100 = tier_values[:100]
-    problem_rating = sum(top100)
-    solved_count = len(tier_values)
-    solved_bonus = rating_solved_count_bonus(solved_count)
-    rating = problem_rating + solved_bonus
-    tier = tier_from_rating(rating)
-    distribution = {key: 0 for key in ["Bronze", "Silver", "Gold", "Platinum", "Diamond", "Ruby", "Unrated"]}
-    for value in tier_values:
-        if value >= 26:
-            distribution["Ruby"] += 1
-        elif value >= 21:
-            distribution["Diamond"] += 1
-        elif value >= 16:
-            distribution["Platinum"] += 1
-        elif value >= 11:
-            distribution["Gold"] += 1
-        elif value >= 6:
-            distribution["Silver"] += 1
-        elif value >= 1:
-            distribution["Bronze"] += 1
-        else:
-            distribution["Unrated"] += 1
-    return {
-        "rating": rating,
-        "tier": tier,
-        "tier_name": tier_name(tier),
-        "problem_rating": problem_rating,
-        "solved_bonus": solved_bonus,
-        "solved_count": solved_count,
-        "top100_count": len(top100),
-        "distribution": distribution,
-    }
-
-
-def rating_progress_summary(rating: int) -> dict:
-    rating = max(0, int(rating or 0))
-    current_threshold = 0
-    next_threshold = None
-    next_tier = None
-    # thresholds are sorted high -> low, so reverse to walk upward.
-    for threshold, tier in sorted(SOLVED_AC_TIER_THRESHOLDS, key=lambda item: item[0]):
-        if rating >= threshold:
-            current_threshold = threshold
-        elif next_threshold is None:
-            next_threshold = threshold
-            next_tier = tier
-            break
-    if next_threshold is None:
-        return {
-            "percent": 100,
-            "remaining": 0,
-            "next_tier_name": "Master",
-            "current_threshold": current_threshold,
-            "next_threshold": current_threshold,
-        }
-    span = max(1, next_threshold - current_threshold)
-    percent = round(((rating - current_threshold) / span) * 100)
-    percent = max(0, min(100, percent))
-    return {
-        "percent": percent,
-        "remaining": max(0, next_threshold - rating),
-        "next_tier_name": tier_name(next_tier),
-        "current_threshold": current_threshold,
-        "next_threshold": next_threshold,
-    }
-
-
-def recalculate_user_rating(db: Session, target: User) -> dict:
-    summary = user_rating_summary(db, target)
-    target.ac_rating = summary["rating"]
-    target.ac_tier = summary["tier"]
-    target.ac_rating_problem_sum = summary["problem_rating"]
-    target.ac_rating_solved_bonus = summary["solved_bonus"]
-    target.solved_count = summary["solved_count"]
-    return summary
-
-
-def recalculate_all_user_ratings(db: Session) -> int:
-    users = db.query(User).filter(User.is_deleted == False).order_by(User.id.asc()).all()  # noqa: E712
-    for target in users:
-        recalculate_user_rating(db, target)
-    return len(users)
-
-
-def active_algorithm_tags(db: Session):
-    return db.query(AlgorithmTag).filter(AlgorithmTag.is_active == True).order_by(AlgorithmTag.order_index.asc(), AlgorithmTag.name.asc(), AlgorithmTag.id.asc()).all()  # noqa: E712
-
-
-def normalize_algorithm_tag_key(value: str) -> str:
-    key = re.sub(r"[^a-z0-9_]+", "_", value.strip().lower())
-    key = re.sub(r"_+", "_", key).strip("_")
-    return key[:80]
-
-
-def selected_algorithm_tags(db: Session, keys: list[str] | None) -> str:
-    if not keys:
-        return ""
-    requested = []
-    seen = set()
-    for key in keys:
-        normalized = normalize_algorithm_tag_key(str(key))
-        if normalized and normalized not in seen:
-            requested.append(normalized)
-            seen.add(normalized)
-    if not requested:
-        return ""
-    valid = {tag.key for tag in active_algorithm_tags(db)}
-    return ",".join([key for key in requested if key in valid])
-
-
-def problem_tag_keys(problem: Problem | None) -> set[str]:
-    if problem is None or not getattr(problem, "tags", ""):
-        return set()
-    return {normalize_algorithm_tag_key(item) for item in problem.tags.split(",") if normalize_algorithm_tag_key(item)}
-
-
-def problem_tag_names(db: Session, problem: Problem | None) -> list[str]:
-    keys = problem_tag_keys(problem)
-    if not keys:
-        return []
-    rows = db.query(AlgorithmTag).filter(AlgorithmTag.key.in_(keys)).order_by(AlgorithmTag.order_index.asc(), AlgorithmTag.name.asc()).all()
-    name_by_key = {tag.key: tag.name for tag in rows}
-    return [name_by_key.get(key, key) for key in (problem.tags or "").split(",") if normalize_algorithm_tag_key(key) in keys]
-
-
-def problem_tag_display_map(db: Session, problems: list[Problem]) -> dict[int, str]:
-    all_keys: set[str] = set()
-    for problem in problems:
-        all_keys.update(problem_tag_keys(problem))
-    if not all_keys:
-        return {problem.id: "-" for problem in problems}
-    rows = db.query(AlgorithmTag).filter(AlgorithmTag.key.in_(all_keys)).order_by(AlgorithmTag.order_index.asc(), AlgorithmTag.name.asc()).all()
-    name_by_key = {tag.key: tag.name for tag in rows}
-    result: dict[int, str] = {}
-    for problem in problems:
-        names = []
-        for raw_key in (problem.tags or "").split(","):
-            key = normalize_algorithm_tag_key(raw_key)
-            if key:
-                names.append(name_by_key.get(key, raw_key.strip()))
-        result[problem.id] = ", ".join(names) if names else "-"
-    return result
-
-
-def problem_form_context(db: Session, **kwargs) -> dict:
-    ctx = dict(kwargs)
-    ctx.setdefault("algorithm_tags", active_algorithm_tags(db))
-    ctx.setdefault("selected_tag_keys", problem_tag_keys(ctx.get("problem")))
-    return ctx
-
-
-
-def tier_color_hex(group: str) -> str:
-    return {
-        "master": "#9563dc",
-        "ruby": "#d91e63",
-        "diamond": "#4f6fff",
-        "platinum": "#2bb8a5",
-        "gold": "#d18d16",
-        "silver": "#7c8799",
-        "bronze": "#8c4d16",
-        "unrated": "#5f6980",
-    }.get(group, "#5f6980")
-
-
-def streak_day_key(value: datetime) -> str:
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    kst = value.astimezone(APP_TIMEZONE) - timedelta(hours=6)
-    return kst.date().isoformat()
-
-
-def profile_asset_problem_ids(asset: ProfileAsset) -> set[int]:
-    result = set()
-    for raw in (asset.condition_problem_ids or "").replace("\n", ",").split(","):
-        raw = raw.strip()
-        if not raw:
-            continue
-        try:
-            result.add(int(raw))
-        except ValueError:
-            continue
-    return result
-
-
-def profile_asset_earned(asset: ProfileAsset, solved_ids: set[int], *, solved_dates: dict[str, int] | None = None, longest_streak: int = 0, tag_ratings: dict[str, int] | None = None) -> bool:
-    condition_type = asset.condition_type or "single"
-    required = profile_asset_problem_ids(asset)
-    if getattr(asset, "is_default", False) or condition_type == "default":
-        return True
-    if condition_type == "all":
-        return bool(required) and required.issubset(solved_ids)
-    if condition_type in {"single", "any"}:
-        return bool(required & solved_ids)
-    if condition_type == "period_solve":
-        # condition_value: days,count  예) 7,5 => 최근 7일 동안 5문제 이상 해결
-        try:
-            days_raw, count_raw = (asset.condition_value or "0,0").split(",", 1)
-            days = max(1, int(days_raw.strip()))
-            need_count = max(1, int(count_raw.strip()))
-        except Exception:
-            return False
-        solved_dates = solved_dates or {}
-        today = (datetime.now(APP_TIMEZONE) - timedelta(hours=6)).date()
-        total = 0
-        for i in range(days):
-            total += solved_dates.get((today - timedelta(days=i)).isoformat(), 0)
-        return total >= need_count
-    if condition_type == "streak":
-        try:
-            need_days = max(1, int(asset.condition_value or "0"))
-        except Exception:
-            return False
-        return longest_streak >= need_days
-    if condition_type == "tag_rating":
-        # condition_value: count,rating  예) 3,800 => 태그 레이팅 800 이상이 3개 이상
-        try:
-            count_raw, rating_raw = (asset.condition_value or "0,0").split(",", 1)
-            need_count = max(1, int(count_raw.strip()))
-            need_rating = max(1, int(rating_raw.strip()))
-        except Exception:
-            return False
-        tag_ratings = tag_ratings or {}
-        return sum(1 for rating in tag_ratings.values() if rating >= need_rating) >= need_count
-    return False
-
-
-def profile_asset_condition_text(asset: ProfileAsset) -> str:
-    condition_type = asset.condition_type or "single"
-    ids = sorted(profile_asset_problem_ids(asset))
-    joined = ", ".join(map(str, ids))
-    if getattr(asset, "is_default", False) or condition_type == "default":
-        return "기본 지급"
-    if condition_type == "all":
-        return f"문제 {joined} 모두 해결" if ids else "조건 미설정"
-    if condition_type == "any":
-        return f"문제 {joined} 중 하나 이상 해결" if ids else "조건 미설정"
-    if condition_type == "period_solve":
-        return f"최근 {asset.condition_value.replace(',', '일 동안 ')}문제 이상 해결" if asset.condition_value else "기간 해결 조건 미설정"
-    if condition_type == "streak":
-        return f"스트릭 {asset.condition_value}일 이상" if asset.condition_value else "스트릭 조건 미설정"
-    if condition_type == "tag_rating":
-        return f"태그 레이팅 조건 {asset.condition_value}" if asset.condition_value else "태그 레이팅 조건 미설정"
-    return f"문제 {joined} 해결" if ids else "조건 미설정"
 
 
 def read_limited_upload(file: UploadFile, max_bytes: int, label: str) -> bytes:
@@ -564,228 +187,6 @@ def save_user_profile_upload(file: UploadFile | None, kind: str) -> str:
     safe_kind = "background" if kind == "background" else "avatar"
     filename = save_validated_image_upload(file, Path("uploads/profiles"), f"{safe_kind}_")
     return f"/uploads/profiles/{filename}" if filename else ""
-
-def profile_calendar(ac_dates, today):
-    first_sunday = today - timedelta(weeks=52, days=(today.weekday() + 1) % 7)
-    days, months = [], []
-    longest = run = 0
-    for offset in range(370, -1, -1):
-        day = today - timedelta(days=offset)
-        count = ac_dates.get(day.isoformat(), 0)
-        run = run + 1 if count else 0
-        longest = max(longest, run)
-        if day < first_sunday:
-            continue
-        if day.day == 1:
-            months.append({"column": len(days) // 7 + 1, "month": day.month})
-        level = sum(count >= threshold for threshold in (1, 3, 5, 9))
-        days.append({"date": day.isoformat(), "count": count, "level": level})
-    return days, months, longest
-
-
-def build_user_profile_context(db: Session, request: Request, viewer: User | None, target: User, **extra) -> dict:
-    # Count visible attempts in the language breakdown. Only ordinary problems
-    # contribute to rating, solved lists, streaks and tag progress.
-    visible = db.query(Submission) if viewer and viewer.id == target.id else visible_submissions_query(db, viewer)
-    visible = visible.filter(Submission.user_id == target.id)
-    attempts = visible.join(Problem, Submission.problem_id == Problem.id).filter(Problem.is_contest_only.is_(False))
-    if not viewer or (viewer.id != target.id and not viewer.is_admin):
-        attempts = attempts.filter(Problem.is_public.is_(True))
-    submissions = attempts.with_entities(Submission.problem_id, Submission.result, Submission.created_at).all()
-    solved_ids = sorted({s.problem_id for s in submissions if s.result == "AC"})
-    solved_set = set(solved_ids)
-    tried_ids = sorted({s.problem_id for s in submissions})
-    tried_only_ids = sorted(set(tried_ids) - solved_set)
-    wrong_count = sum(1 for s in submissions if s.result not in {"AC", "JUDGING", "WAITING"})
-    ac_count = sum(1 for s in submissions if s.result == "AC")
-    result_rows = list(Counter(s.result for s in submissions).items())
-    solved_problems = db.query(Problem).filter(Problem.id.in_(solved_ids)).order_by(Problem.tier.desc(), Problem.id.asc()).all() if solved_ids else []
-    tried_only_problems = db.query(Problem).filter(Problem.id.in_(tried_only_ids)).order_by(Problem.id.asc()).all() if tried_only_ids else []
-    rating_summary = user_rating_summary(db, target)
-
-    # The summary and detail views must describe the same solved problems, even after a contest.
-    tier_counts = Counter(int(problem.tier or 0) for problem in solved_problems)
-    group_counts = Counter(tier_group(problem.tier) for problem in solved_problems)
-    tier_order = ["Ruby", "Diamond", "Platinum", "Gold", "Silver", "Bronze", "Unrated"]
-    if group_counts["master"]:
-        tier_order.insert(0, "Master")
-    difficulty_rows = []
-    total_solved = max(1, len(solved_ids))
-    donut_parts = []
-    start_deg = 0.0
-    for name in tier_order:
-        count = group_counts[name.lower()]
-        percent = round(count * 100 / total_solved, 1) if solved_ids else 0
-        group = name.lower()
-        color = tier_color_hex(group)
-        difficulty_rows.append({"name": name, "count": count, "percent": percent, "group": group, "color": color})
-        if count > 0 and solved_ids:
-            end_deg = start_deg + (count / total_solved) * 360
-            donut_parts.append(f"{color} {start_deg:.2f}deg {end_deg:.2f}deg")
-            start_deg = end_deg
-    difficulty_donut_style = "conic-gradient(" + ", ".join(donut_parts) + ")" if donut_parts else "conic-gradient(rgba(255,255,255,.08) 0 360deg)"
-
-    solved_problem_by_id = {p.id: p for p in solved_problems}
-    tag_counts = []
-    for tag in active_algorithm_tags(db):
-        count = 0
-        tier_values = []
-        for problem in solved_problem_by_id.values():
-            if tag.key in problem_tag_keys(problem):
-                count += 1
-                # 태그 레이팅은 해결한 문제의 티어 값을 그대로 누적한다.
-                tier_values.append(max(0, min(30, int(problem.tier or 0))))
-        if count:
-            tag_rating = sum(sorted(tier_values, reverse=True)[:100]) + rating_solved_count_bonus(count)
-            tag_counts.append({"tag": tag, "count": count, "percent": round(count * 100 / total_solved, 1), "rating": tag_rating, "tier": tier_from_rating(tag_rating)})
-    tag_counts.sort(key=lambda row: (-row["rating"], -row["count"], row["tag"].name))
-
-    # Fixed radar axes: 12 o'clock math, then clockwise.
-    radar_axes = [
-        ("math", "수학"), ("implementation", "구현"), ("greedy", "그리디"),
-        ("string", "문자열"), ("data_structures", "자료 구조"), ("graphs", "그래프"),
-        ("dp", "DP"), ("geometry", "기하학"),
-    ]
-    tag_rating_by_key = {row["tag"].key: row["rating"] for row in tag_counts}
-    max_tag_rating = max((tag_rating_by_key.get(key, 0) for key, _ in radar_axes), default=0)
-    radar_points = []
-    radar_labels = []
-    import math
-    for index, (key, label) in enumerate(radar_axes):
-        angle = -math.pi / 2 + (2 * math.pi * index / len(radar_axes))
-        dx, dy = math.cos(angle), math.sin(angle)
-        rating = tag_rating_by_key.get(key, 0)
-        radius = 110 * max(0.12, rating / max_tag_rating) if rating else 0
-        x, y = round(180 + dx * radius, 1), round(140 + dy * radius, 1)
-        radar_points.append(f"{x},{y}")
-        radar_labels.append({
-            "label": label, "rating": rating, "x": x, "y": y,
-            "lx": round(180 + dx * 145, 1), "ly": round(140 + dy * 128, 1),
-        })
-    tag_radar_points = " ".join(radar_points)
-
-    difficulty_detail_rows = []
-    for value in range(0, 32):
-        count = tier_counts.get(value, 0)
-        difficulty_detail_rows.append({
-            "name": tier_name(value),
-            "group": tier_group(value),
-            "count": count,
-            "percent": "-" if not solved_ids else f"{round(count * 100 / total_solved, 1)}%",
-        })
-
-    solved_problem_tag_map = problem_tag_display_map(db, solved_problems) if solved_problems else {}
-
-    rating_tiles = []
-    for problem in sorted(solved_problems, key=lambda item: int(item.tier or 0), reverse=True)[:100]:
-        rating_tiles.append({
-            "short": tier_short(problem.tier),
-            "group": tier_group(problem.tier),
-        })
-
-    # Keep reward calculations on the existing 371-day window. Align the visible calendar to Sunday.
-    ac_dates = {}
-    for submission in submissions:
-        if submission.result == "AC" and submission.created_at:
-            key = streak_day_key(submission.created_at)
-            ac_dates[key] = ac_dates.get(key, 0) + 1
-    today_key_dt = (datetime.now(APP_TIMEZONE) - timedelta(hours=6)).date()
-    current_streak = current_solve_streak(ac_dates, today_key_dt)
-    streak_days, streak_months, longest_streak = profile_calendar(ac_dates, today_key_dt)
-
-    language_order = ["python", "cpp", "java", "c"]
-    language_counts = visible.with_entities(Submission.language, Submission.result, func.count(Submission.id)).group_by(
-        Submission.language, Submission.result).all()
-    raw_language_rows = {}
-    for language, result, count in language_counts:
-        raw_language_rows.setdefault(language or "unknown", []).append((result, count))
-    language_result_rows = {}
-    for language in language_order:
-        rows = raw_language_rows.pop(language, [])
-        if rows:
-            language_result_rows[language_label(language)] = rows
-    for language, rows in raw_language_rows.items():
-        if rows:
-            language_result_rows[language_label(language)] = rows
-
-    assets = db.query(ProfileAsset).filter(ProfileAsset.is_active == True).order_by(ProfileAsset.id.desc()).all()  # noqa: E712
-    badge_preview_items = []
-    background_preview_items = []
-    earned_badges = []
-    earned_backgrounds = []
-    selected_badge = None
-    selected_background = None
-    for asset in assets:
-        earned_bool = profile_asset_earned(asset, solved_set, solved_dates=ac_dates, longest_streak=longest_streak, tag_ratings=tag_rating_by_key)
-        item = {
-            "id": asset.id,
-            "icon": asset.icon_text or "★",
-            "image": asset.image_url,
-            "title": asset.title,
-            "description": profile_asset_condition_text(asset),
-            "earned": "획득" if earned_bool else "미획득",
-            "earned_bool": earned_bool,
-        }
-        if asset.asset_type == "background":
-            background_preview_items.append(item)
-            if earned_bool:
-                earned_backgrounds.append(item)
-            if asset.id == getattr(target, "selected_profile_background_id", 0) and earned_bool:
-                selected_background = item
-        else:
-            badge_preview_items.append(item)
-            if earned_bool:
-                earned_badges.append(item)
-            if asset.id == getattr(target, "selected_profile_badge_id", 0) and earned_bool:
-                selected_badge = item
-    if not badge_preview_items:
-        badge_preview_items = [
-            {"icon": "★", "title": "첫걸음", "description": "첫 문제를 해결했습니다", "earned": "-", "earned_bool": False},
-            {"icon": "AC", "title": "정답의 시작", "description": "맞았습니다!!를 달성했습니다", "earned": "-", "earned_bool": False},
-        ]
-    if not background_preview_items:
-        background_preview_items = []
-
-    solved_stats = profile_solve_stats(db, solved_ids) if solved_ids else {}
-
-    context = {
-        "request": request,
-        "user": viewer,
-        "target": target,
-        "solved_ids": solved_ids,
-        "tried_ids": tried_ids,
-        "tried_only_ids": tried_only_ids,
-        "wrong_count": wrong_count,
-        "ac_count": ac_count,
-        "result_rows": result_rows,
-        "rating_summary": rating_summary,
-        "rating_progress": rating_progress_summary(rating_summary["rating"]),
-        "accuracy_percent": round((ac_count * 100 / max(1, len(submissions))), 1) if submissions else 0,
-        "solved_problems": solved_problems,
-        "tried_only_problems": tried_only_problems,
-        "difficulty_rows": difficulty_rows,
-        "difficulty_donut_style": difficulty_donut_style,
-        "tag_rows": tag_counts,
-        "tag_radar_points": tag_radar_points,
-        "radar_labels": radar_labels,
-        "difficulty_detail_rows": difficulty_detail_rows,
-        "solved_problem_tag_map": solved_problem_tag_map,
-        "rating_problem_tiles": rating_tiles,
-        "language_result_rows": language_result_rows,
-        "badge_preview_items": badge_preview_items,
-        "background_preview_items": background_preview_items,
-        "earned_badges": earned_badges,
-        "earned_backgrounds": earned_backgrounds,
-        "selected_badge": selected_badge,
-        "selected_background": selected_background,
-        "streak_days": streak_days,
-        "current_streak": current_streak,
-        "longest_streak": longest_streak,
-        "streak_months": streak_months,
-        "solved_stats": solved_stats,
-    }
-    context.update(extra)
-    return context
 
 
 DANGEROUS_CONFIRM_TEXTS = {
@@ -990,8 +391,6 @@ RESULT_LABELS = {
 }
 
 # v37 performance helpers
-RANKING_CACHE_TTL_SECONDS = 5
-RANKING_CACHE: dict[tuple[int, str], dict] = {}
 SLOW_REQUEST_THRESHOLD_MS = 800
 SLOW_REQUESTS: list[dict] = []
 
@@ -1083,88 +482,8 @@ templates.env.globals["GROUP_BOARD_TABS"] = GROUP_BOARD_TABS
 templates.env.globals["GROUP_BOARD_WRITE_TYPES"] = GROUP_BOARD_WRITE_TYPES
 
 
-APP_TIMEZONE = ZoneInfo("Asia/Seoul")
-
-
-def utc_now() -> datetime:
-    """DB에 저장하고 내부 비교에 사용할 UTC 기준 naive datetime."""
-    return datetime.now(timezone.utc).replace(tzinfo=None)
-
-
-def utc_to_kst(value: datetime | None) -> datetime | None:
-    """UTC naive/aware datetime을 화면 표시용 KST datetime으로 변환한다."""
-    if value is None:
-        return None
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    else:
-        value = value.astimezone(timezone.utc)
-    return value.astimezone(APP_TIMEZONE)
-
-
-def format_kst(value: datetime | None, default: str = "-") -> str:
-    converted = utc_to_kst(value)
-    if converted is None:
-        return default
-    return converted.strftime("%Y.%m.%d %H:%M:%S KST")
-
-
-def format_plain_time(value: datetime | None, default: str = "-") -> str:
-    """앱 로컬 시간으로 저장된 값을 초 단위까지만 표시한다.
-
-    대회/연습 시작·종료 시각처럼 사용자가 KST 기준으로 입력해 저장한
-    timezone-naive datetime은 UTC 변환 없이 그대로 표시해야 한다.
-    """
-    if value is None:
-        return default
-    return value.strftime("%Y.%m.%d %H:%M:%S")
-
-
 templates.env.filters["kst_time"] = format_kst
 templates.env.filters["plain_time"] = format_plain_time
-
-
-def now():
-    """앱 화면/입력용 현재 시각.
-
-    대회/연습 생성 폼처럼 사용자가 한국 시간으로 입력하는 영역은 KST naive 값을 사용한다.
-    채점 큐, worker heartbeat, stuck job 판정 같은 내부 런타임 비교는 utc_now()를 사용한다.
-    """
-    return datetime.now(APP_TIMEZONE).replace(tzinfo=None)
-
-
-def parse_datetime_local(value: str) -> datetime:
-    return datetime.strptime(value, "%Y-%m-%dT%H:%M")
-
-
-def format_datetime_local(value: datetime) -> str:
-    return value.strftime("%Y-%m-%dT%H:%M")
-
-
-def to_app_epoch_ms(value: datetime) -> int:
-    """Convert an app-local naive datetime to JavaScript epoch milliseconds.
-
-    The app stores contest/practice times as timezone-naive Asia/Seoul local
-    datetimes.  Contest pages need epoch milliseconds for browser-side timers,
-    so attach the app timezone before calling timestamp().
-    """
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=APP_TIMEZONE)
-    else:
-        value = value.astimezone(APP_TIMEZONE)
-    return int(value.timestamp() * 1000)
-
-
-def default_event_times() -> tuple[datetime, datetime]:
-    """폼을 여는 시점 기준 기본 시작/종료 시각을 만든다.
-
-    시작: 현재 시스템 시각 + 5분
-    종료: 기본 시작 시각 + 2시간
-    초/마이크로초는 datetime-local 입력에 맞춰 버린다.
-    """
-    start = (now() + timedelta(minutes=5)).replace(second=0, microsecond=0)
-    end = start + timedelta(hours=2)
-    return start, end
 
 
 def get_db(request: Request):
@@ -1236,71 +555,6 @@ async def custom_http_exception_handler(request: Request, exc: StarletteHTTPExce
     return await http_exception_handler(request, exc)
 
 
-
-def problem_dir(problem_id: int) -> Path:
-    return Path("problems") / str(problem_id)
-
-
-def read_problem_tests(problem_id: int) -> tuple[str, str]:
-    tests_dir = problem_dir(problem_id) / "tests"
-    inputs, outputs = [], []
-    for input_path in sorted(tests_dir.glob("*.in"), key=lambda p: int(p.stem) if p.stem.isdigit() else p.stem):
-        output_path = input_path.with_suffix(".out")
-        inputs.append(input_path.read_text(encoding="utf-8").rstrip("\n"))
-        outputs.append(output_path.read_text(encoding="utf-8").rstrip("\n") if output_path.exists() else "")
-    return "\n---\n".join(inputs), "\n---\n".join(outputs)
-
-
-def read_problem_testcases(problem_id: int) -> list[dict]:
-    """Return test cases as editable rows from problems/<id>/tests/*.in/out."""
-    tests_dir = problem_dir(problem_id) / "tests"
-    cases = []
-    for input_path in sorted(tests_dir.glob("*.in"), key=lambda p: int(p.stem) if p.stem.isdigit() else p.stem):
-        output_path = input_path.with_suffix(".out")
-        cases.append({
-            "index": len(cases) + 1,
-            "stem": input_path.stem,
-            "input": input_path.read_text(encoding="utf-8").rstrip("\n"),
-            "output": output_path.read_text(encoding="utf-8").rstrip("\n") if output_path.exists() else "",
-        })
-    return cases
-
-
-def write_problem_testcases(problem_id: int, cases: list[tuple[str, str]]) -> None:
-    tests_dir = problem_dir(problem_id) / "tests"
-    tests_dir.mkdir(parents=True, exist_ok=True)
-    if not cases:
-        raise ValueError("테스트 케이스는 1개 이상 필요합니다.")
-    with case_lock(tests_dir, write=True):
-        for old_file in tests_dir.glob("*"):
-            old_file.unlink()
-        for index, (input_data, output_data) in enumerate(cases, start=1):
-            (tests_dir / f"{index}.in").write_text((input_data or "") + "\n", encoding="utf-8")
-            (tests_dir / f"{index}.out").write_text((output_data or "") + "\n", encoding="utf-8")
-
-
-def append_problem_testcase(problem_id: int, input_data: str, output_data: str) -> None:
-    cases = [(case["input"], case["output"]) for case in read_problem_testcases(problem_id)]
-    cases.append((input_data, output_data))
-    write_problem_testcases(problem_id, cases)
-
-
-def update_problem_testcase(problem_id: int, case_index: int, input_data: str, output_data: str) -> None:
-    cases = [(case["input"], case["output"]) for case in read_problem_testcases(problem_id)]
-    if case_index < 1 or case_index > len(cases):
-        raise ValueError("존재하지 않는 테스트케이스입니다.")
-    cases[case_index - 1] = (input_data, output_data)
-    write_problem_testcases(problem_id, cases)
-
-
-def delete_problem_testcase(problem_id: int, case_index: int) -> None:
-    cases = [(case["input"], case["output"]) for case in read_problem_testcases(problem_id)]
-    if case_index < 1 or case_index > len(cases):
-        raise ValueError("존재하지 않는 테스트케이스입니다.")
-    del cases[case_index - 1]
-    write_problem_testcases(problem_id, cases)
-
-
 def delete_submission_tree(db: Session, submission: Submission) -> None:
     db.query(JudgeJob).filter(JudgeJob.submission_id == submission.id).delete(synchronize_session=False)
     db.query(JudgeLog).filter(JudgeLog.submission_id == submission.id).delete(synchronize_session=False)
@@ -1351,523 +605,12 @@ def delete_problem_tree(db: Session, problem: Problem) -> None:
     db.delete(problem)
 
 
-
-def split_blocks(text: str) -> list[str]:
-    """--- 줄을 기준으로 입력 블록을 나눈다.
-    Windows CRLF, 앞뒤 공백이 있는 구분선도 처리한다.
-    예: "1 2\r\n---\r\n10 20" -> ["1 2", "10 20"]
-    """
-    normalized = (text or "").replace("\r\n", "\n").replace("\r", "\n")
-    blocks = re.split(r"(?m)^\s*---\s*$", normalized)
-    return [block.strip("\n") for block in blocks if block.strip("\n") != ""]
-
-
-def read_problem_examples(problem: Problem) -> tuple[str, str]:
-    if not problem or not getattr(problem, "examples", None):
-        return "", ""
-    return "\n---\n".join(example.input_text for example in problem.examples), "\n---\n".join(example.output_text for example in problem.examples)
-
-
-def save_problem_examples(db: Session, problem: Problem, sample_inputs: str, sample_outputs: str) -> None:
-    for example in list(problem.examples):
-        db.delete(example)
-    input_blocks = split_blocks(sample_inputs)
-    output_blocks = split_blocks(sample_outputs)
-    if len(input_blocks) != len(output_blocks):
-        raise ValueError("예제 입력 수와 예제 출력 수가 다릅니다.")
-    for index, (input_text, output_text) in enumerate(zip(input_blocks, output_blocks)):
-        db.add(ProblemExample(problem_id=problem.id, input_text=input_text, output_text=output_text, order_index=index))
-
-
-def read_problem_notes(problem: Problem) -> str:
-    if not problem or not getattr(problem, "notes", None):
-        return ""
-    return "\n---\n".join(note.content for note in problem.notes)
-
-
-def read_problem_hints(problem: Problem) -> str:
-    if not problem or not getattr(problem, "hints", None):
-        return ""
-    return "\n---\n".join(hint.content for hint in problem.hints)
-
-
-def save_problem_notes_and_hints(db: Session, problem: Problem, notes_text: str, hints_text: str) -> None:
-    for note in list(problem.notes):
-        db.delete(note)
-    for hint in list(problem.hints):
-        db.delete(hint)
-
-    for index, content in enumerate(split_blocks(notes_text)):
-        if content.strip():
-            db.add(ProblemNote(problem_id=problem.id, content=content.strip(), order_index=index))
-    for index, content in enumerate(split_blocks(hints_text)):
-        if content.strip():
-            db.add(ProblemHint(problem_id=problem.id, content=content.strip(), order_index=index))
-
-
-
-
-def audit_log(db: Session, request: Request | None, actor: Optional[User], action: str, target_type: str = "", target_id: int | None = None, summary: str = "") -> AuditLog:
-    ip_address = ""
-    if request is not None and request.client is not None:
-        ip_address = request.client.host or ""
-    row = AuditLog(
-        actor_id=actor.id if actor else None,
-        actor_username=actor.username if actor else "",
-        action=action,
-        target_type=target_type,
-        target_id=target_id,
-        summary=summary[:4000],
-        ip_address=ip_address,
-    )
-    db.add(row)
-    return row
-
-def create_message(db: Session, user_id: int, title: str, content: str = "", message_type: str = "notice", related_group_id: int | None = None, related_submission_id: int | None = None, action_status: str = "none") -> Message:
-    message = Message(user_id=user_id, title=title, content=content, message_type=message_type, related_group_id=related_group_id, related_submission_id=related_submission_id, action_status=action_status)
-    db.add(message)
-    return message
-
-
-def create_messages_for_users(db: Session, users: list[User], title: str, content: str = "", message_type: str = "notice", related_group_id: int | None = None, related_submission_id: int | None = None) -> int:
-    """Create the same message for a de-duplicated user list."""
-    seen: set[int] = set()
-    count = 0
-    for target in users:
-        if target is None or target.id in seen:
-            continue
-        seen.add(target.id)
-        create_message(db, target.id, title, content, message_type, related_group_id=related_group_id, related_submission_id=related_submission_id)
-        count += 1
-    return count
-
-
-def notify_admins(db: Session, title: str, content: str = "", message_type: str = "admin_notice", related_group_id: int | None = None, related_submission_id: int | None = None) -> int:
-    admins = db.query(User).filter(User.is_admin == True, User.is_deleted == False).order_by(User.id.asc()).all()  # noqa: E712
-    return create_messages_for_users(db, admins, title, content, message_type, related_group_id=related_group_id, related_submission_id=related_submission_id)
-
-
-def notify_group_members(db: Session, group: Group, title: str, content: str = "", message_type: str = "group_notice") -> int:
-    members = db.query(User).join(GroupMember, GroupMember.user_id == User.id).filter(GroupMember.group_id == group.id).order_by(User.id.asc()).all()
-    if group.owner and group.owner not in members:
-        members.append(group.owner)
-    return create_messages_for_users(db, members, title, content, message_type, related_group_id=group.id)
-
-
-def contest_participant_users(db: Session, contest_id: int) -> list[User]:
-    rows = db.query(User).join(Submission, Submission.user_id == User.id).filter(Submission.contest_id == contest_id).order_by(User.id.asc()).distinct().all()
-    return rows
-
-
-def clean_problem_title(value: str | None) -> str:
-    return re.sub(r"^[\s\u200b\ufeff]+|[\s\u200b\ufeff]+$", "", value or "")
-
-
-def problem_title(problem: Problem) -> str:
-    return clean_problem_title(problem.title) or f"{problem.id}번 문제"
-
-
 templates.env.globals["problem_title"] = problem_title
-
-
-def save_problem_files(problem_id, title, description, input_description, output_description, time_limit, memory_limit, test_inputs, test_outputs, allowed_languages: str = "python,c,cpp,java"):
-    p_dir = problem_dir(problem_id)
-    tests_dir = p_dir / "tests"
-    tests_dir.mkdir(parents=True, exist_ok=True)
-
-    meta = {
-        "id": problem_id,
-        "title": title,
-        "description": description,
-        "input_description": input_description,
-        "output_description": output_description,
-        "time_limit": time_limit,
-        "memory_limit": memory_limit,
-        "allowed_languages": allowed_languages,
-    }
-    (p_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    input_blocks = split_blocks(test_inputs)
-    output_blocks = split_blocks(test_outputs)
-    if len(input_blocks) != len(output_blocks):
-        raise ValueError("입력 테스트 케이스 수와 출력 테스트 케이스 수가 다릅니다.")
-    if not input_blocks:
-        raise ValueError("테스트 케이스는 1개 이상 필요합니다.")
-
-    write_problem_testcases(problem_id, list(zip(input_blocks, output_blocks)))
-
-
-def contest_status(contest: Contest) -> str:
-    current = now()
-    if contest.is_ended or current > contest.end_time:
-        return "종료"
-    if current < contest.start_time:
-        return "시작 전"
-    return "진행 중"
-
-
-def contest_phase_info(contest: Contest) -> dict:
-    current = now()
-    status = contest_status(contest)
-    if status == "시작 전":
-        remaining = max(int((contest.start_time - current).total_seconds()), 0)
-        return {
-            "status": status,
-            "class": "warn",
-            "time_label": "시작까지",
-            "remaining_seconds": remaining,
-            "message": "아직 대회가 시작되지 않았습니다. 일반 참가자는 문제 목록과 제출을 사용할 수 없습니다.",
-        }
-    if status == "진행 중":
-        remaining = max(int((contest.end_time - current).total_seconds()), 0)
-        return {
-            "status": status,
-            "class": "ok",
-            "time_label": "종료까지",
-            "remaining_seconds": remaining,
-            "message": "대회가 진행 중입니다. 종료 시각 이후에는 제출이 차단됩니다.",
-        }
-    return {
-        "status": status,
-        "class": "danger",
-        "time_label": "종료됨",
-        "remaining_seconds": 0,
-        "message": "대회가 종료되었습니다. 대회 전용 문제는 일반 문제로 전환되기 전까지 대회 밖에서 접근할 수 없습니다.",
-    }
-
-
-def format_seconds_korean(seconds: int) -> str:
-    seconds = max(int(seconds or 0), 0)
-    days, seconds = divmod(seconds, 86400)
-    h = seconds // 3600
-    m = (seconds % 3600) // 60
-    s = seconds % 60
-    if days:
-        return f"{days}일 {h}시간 {m}분"
-    return f"{h}시간 {m}분 {s}초"
-
-
-def contest_period(contest: Contest) -> str:
-    # Contest dates are stored as local wall times, not UTC submission times.
-    start, end = contest.start_time, contest.end_time
-    end_format = "%H:%M" if start.date() == end.date() else "%Y.%m.%d %H:%M"
-    return f"{start:%Y.%m.%d %H:%M} – {end.strftime(end_format)} KST"
 
 
 templates.env.globals["contest_period"] = contest_period
 templates.env.globals["contest_phase_info"] = contest_phase_info
 templates.env.globals["format_seconds_korean"] = format_seconds_korean
-
-
-def can_submit_in_contest(contest: Contest):
-    current = now()
-    return (not contest.is_ended) and contest.start_time <= current <= contest.end_time
-
-
-
-
-def contest_has_started(contest: Contest) -> bool:
-    return now() >= contest.start_time
-
-
-def can_view_contest_problem_list(user: Optional[User], contest: Contest) -> bool:
-    # 관리자는 출제/검수 목적상 시작 전에도 볼 수 있고, 일반 사용자는 시작 전에는 목록 자체를 볼 수 없다.
-    return bool(user and user.is_admin) or contest_has_started(contest)
-
-
-def require_exam_problem_configuration_editable(user: Optional[User], contest: Contest, db: Optional[Session] = None) -> None:
-    if not (getattr(contest, "is_exam_mode", False) and contest_has_started(contest)):
-        return
-    if user and user.is_admin:
-        return
-    if db is not None and can_manage_contest(user, contest, db):
-        return
-    raise HTTPException(status_code=403, detail="시험/평가 모드가 시작된 뒤에는 OJ 관리자 또는 해당 그룹 관리자만 문제 추가/삭제/순서 변경을 할 수 있습니다.")
-
-
-def ensure_exam_mode_allowed_for_group(group: Optional[Group], enabled: bool) -> None:
-    if enabled and not (group and group.is_school_group and group.school_group_request_status == "approved"):
-        raise HTTPException(status_code=403, detail="시험/평가 모드는 학교 분반 그룹 승인 완료 후 사용할 수 있습니다.")
-
-
-def ensure_site_contest_exam_mode_disabled(enabled: bool) -> None:
-    if enabled:
-        raise HTTPException(status_code=403, detail="시험/평가 모드는 학교 분반 그룹 대회에서만 사용할 수 있습니다.")
-
-
-def get_contest_link_for_submission(db: Session, submission: Submission) -> Optional[ContestProblem]:
-    if submission.contest_id is None:
-        return None
-    return db.query(ContestProblem).filter(
-        ContestProblem.contest_id == submission.contest_id,
-        ContestProblem.problem_id == submission.problem_id,
-    ).first()
-
-def index_to_label(index: int) -> str:
-    label = ""
-    n = index
-    while True:
-        label = chr(ord("A") + (n % 26)) + label
-        n = n // 26 - 1
-        if n < 0:
-            return label
-
-
-def relabel_contest_problems(db: Session, contest_id: int) -> None:
-    links = db.query(ContestProblem).filter(ContestProblem.contest_id == contest_id).order_by(ContestProblem.order_index.asc(), ContestProblem.problem_id.asc()).all()
-    group_contest = db.query(GroupContest).filter(GroupContest.contest_id == contest_id).first()
-    for index, link in enumerate(links):
-        link.order_index = index
-        link.label = index_to_label(index)
-        if group_contest is not None and link.problem is not None and getattr(link.problem, "origin_type", "regular") == "group_contest":
-            link.problem.display_code = build_group_contest_problem_code(group_contest.group_id, contest_id, link.label)
-
-
-def contest_is_closed(contest: Contest) -> bool:
-    return contest.is_ended or now() > contest.end_time
-
-
-def require_contest_editable(contest: Contest) -> None:
-    if contest_is_closed(contest):
-        raise HTTPException(status_code=403, detail="종료된 대회에서는 질문 등록 또는 문제 추가/순서 변경을 할 수 없습니다.")
-
-
-def add_problem_to_contest(db: Session, contest: Contest, problem: Problem) -> None:
-    exists = db.query(ContestProblem).filter(
-        ContestProblem.contest_id == contest.id,
-        ContestProblem.problem_id == problem.id,
-    ).first()
-    if exists:
-        return
-    order_index = db.query(ContestProblem).filter(ContestProblem.contest_id == contest.id).count()
-    db.add(ContestProblem(contest_id=contest.id, problem_id=problem.id, label=index_to_label(order_index), order_index=order_index))
-    db.flush()
-    relabel_contest_problems(db, contest.id)
-
-
-def resolve_contest_problem(db: Session, contest_id: int, label_or_id: str) -> Optional[ContestProblem]:
-    link = db.query(ContestProblem).filter(
-        ContestProblem.contest_id == contest_id,
-        ContestProblem.label == label_or_id.upper(),
-    ).first()
-    if link:
-        return link
-    if label_or_id.isdigit():
-        return db.query(ContestProblem).filter(
-            ContestProblem.contest_id == contest_id,
-            ContestProblem.problem_id == int(label_or_id),
-        ).first()
-    return None
-
-
-def get_attempt_count_until_ac(db: Session, user_id: int, problem_id: int, contest_id: int | None):
-    query = db.query(Submission).filter(Submission.user_id == user_id, Submission.problem_id == problem_id)
-    query = query.filter(Submission.contest_id.is_(None) if contest_id is None else Submission.contest_id == contest_id)
-    count = 0
-    for submission in query.order_by(Submission.id.asc()).all():
-        count += 1
-        if submission.result == "AC":
-            return count
-    return count
-
-
-def _contest_ranking_signature(db: Session, contest_id: int) -> tuple:
-    count_value, max_id_value, done_count_value = db.query(
-        func.count(Submission.id),
-        func.coalesce(func.max(Submission.id), 0),
-        func.sum(case((Submission.judge_status.in_(["DONE", "FAILED"]), 1), else_=0)),
-    ).filter(Submission.contest_id == contest_id).one()
-    problem_signature = tuple(
-        (link.problem_id, link.order_index, link.label, bool(link.exclude_from_ranking), int(link.score or 0))
-        for link in db.query(ContestProblem)
-        .filter(ContestProblem.contest_id == contest_id)
-        .order_by(ContestProblem.order_index.asc(), ContestProblem.problem_id.asc())
-        .all()
-    )
-    contest = db.query(Contest).filter(Contest.id == contest_id).first()
-    return (
-        int(count_value or 0),
-        int(max_id_value or 0),
-        int(done_count_value or 0),
-        bool(getattr(contest, "score_enabled", False)),
-        bool(getattr(contest, "scoreboard_freeze_enabled", False)),
-        int(getattr(contest, "scoreboard_freeze_minutes", 0) or 0),
-        problem_signature,
-    )
-
-
-def _hydrate_cached_rankings(db: Session, cached_rows: list[dict]) -> list[dict]:
-    user_ids = [row.get("user_id") for row in cached_rows if row.get("user_id") is not None]
-    users = {user.id: user for user in db.query(User).filter(User.id.in_(user_ids)).all()} if user_ids else {}
-    hydrated = []
-    for row in cached_rows:
-        copied = dict(row)
-        copied["user"] = users.get(row.get("user_id"))
-        copied["solved_problems"] = set(row.get("solved_problem_ids", []))
-        copied["best_ac"] = row.get("best_ac", {})
-        copied["cells"] = row.get("cells", {})
-        hydrated.append(copied)
-    return hydrated
-
-
-def contest_elapsed_minutes(contest: Contest, submitted_at: datetime | None) -> int:
-    if submitted_at is None:
-        return 0
-    seconds = (utc_naive(submitted_at) - local_to_utc(contest.start_time)).total_seconds()
-    return max(0, int(seconds // 60))
-
-
-def contest_freeze_start_time(contest: Contest) -> datetime | None:
-    if not getattr(contest, "scoreboard_freeze_enabled", False):
-        return None
-    minutes = int(getattr(contest, "scoreboard_freeze_minutes", 0) or 0)
-    if minutes <= 0:
-        return None
-    return contest.end_time - timedelta(minutes=minutes)
-
-
-def contest_scoreboard_frozen_now(contest: Contest) -> bool:
-    freeze_start = contest_freeze_start_time(contest)
-    current = now()
-    return bool(freeze_start is not None and contest.start_time <= current < contest.end_time and current >= freeze_start)
-
-
-def scoreboard_freeze_cutoff_for_user(user: Optional[User], contest: Contest) -> datetime | None:
-    if user and user.is_admin:
-        return None
-    if not contest_scoreboard_frozen_now(contest):
-        return None
-    return contest_freeze_start_time(contest)
-
-
-def build_contest_rankings(db: Session, contest: Contest, freeze_cutoff: datetime | None = None) -> list[dict]:
-    links = [link for link in contest.problem_links if not link.exclude_from_ranking]
-    links.sort(key=lambda link: (link.order_index, link.problem_id))
-    if not links:
-        return []
-
-    signature = _contest_ranking_signature(db, contest.id)
-    cache_key = (contest.id, freeze_cutoff.isoformat() if freeze_cutoff else "live")
-    cached = RANKING_CACHE.get(cache_key)
-    current_ts = time.time()
-    if cached and cached.get("signature") == signature and current_ts - cached.get("created_ts", 0) <= RANKING_CACHE_TTL_SECONDS:
-        return _hydrate_cached_rankings(db, cached.get("rows", []))
-
-    link_by_problem_id = {link.problem_id: link for link in links}
-    score_mode = bool(getattr(contest, "score_enabled", False))
-    final_pending_results = {"WAITING", "PENDING", "JUDGING"}
-    submissions_query = (
-        db.query(Submission)
-        .options(joinedload(Submission.user))
-        .filter(Submission.contest_id == contest.id)
-    )
-    if freeze_cutoff is not None:
-        submissions_query = submissions_query.filter(Submission.created_at < local_to_utc(freeze_cutoff))
-    submissions = submissions_query.order_by(Submission.created_at.asc(), Submission.id.asc()).all()
-    by_user: dict[int, dict] = {}
-    for submission in submissions:
-        if submission.user_id is None or submission.problem_id not in link_by_problem_id:
-            continue
-        row = by_user.setdefault(submission.user_id, {
-            "user": submission.user,
-            "user_id": submission.user_id,
-            "solved_problems": set(),
-            "wrong_before_ac": {link.problem_id: 0 for link in links},
-            "cells": {link.problem_id: "" for link in links},
-            "penalty": 0,
-            "last_ac_time": 0,
-            "total_score": 0,
-            "best_ac": {},
-        })
-        if submission.problem_id in row["solved_problems"]:
-            continue
-        if submission.result == "AC":
-            ac_time = contest_elapsed_minutes(contest, submission.created_at)
-            wrong = row["wrong_before_ac"].get(submission.problem_id, 0)
-            link = link_by_problem_id[submission.problem_id]
-            row["solved_problems"].add(submission.problem_id)
-            row["penalty"] += ac_time + wrong * 20
-            row["last_ac_time"] = max(row["last_ac_time"], ac_time)
-            row["total_score"] += int(link.score or 0)
-            row["cells"][submission.problem_id] = "+" if wrong == 0 else f"+{wrong}"
-            row["best_ac"][submission.problem_id] = (ac_time, wrong, submission.id)
-        elif submission.result not in final_pending_results | {"SE", "CE"}:
-            row["wrong_before_ac"][submission.problem_id] = row["wrong_before_ac"].get(submission.problem_id, 0) + 1
-            row["cells"][submission.problem_id] = f"-{row['wrong_before_ac'][submission.problem_id]}"
-
-    rankings = []
-    for row in by_user.values():
-        row["solved_count"] = len(row["solved_problems"])
-        row["wrong_count"] = sum(row["wrong_before_ac"].values())
-        # 기존 템플릿/CSV 호환을 위해 필드는 남기되, ICPC식 순위에는 사용하지 않는다.
-        row["runtime_ms"] = 0
-        row["memory_kb"] = 0
-        rankings.append(row)
-
-    if score_mode:
-        rankings.sort(key=lambda item: (
-            -item["total_score"],
-            item["penalty"],
-            -item["solved_count"],
-            item["last_ac_time"],
-            item["user"].username if item["user"] else "",
-        ))
-    else:
-        rankings.sort(key=lambda item: (
-            -item["solved_count"],
-            item["penalty"],
-            item["last_ac_time"],
-            item["user"].username if item["user"] else "",
-        ))
-    for rank, row in enumerate(rankings, start=1):
-        row["rank"] = rank
-
-    cache_rows = []
-    for row in rankings:
-        cache_rows.append({
-            "rank": row["rank"],
-            "user_id": row["user_id"],
-            "solved_problem_ids": sorted(row["solved_problems"]),
-            "wrong_count": row["wrong_count"],
-            "runtime_ms": row["runtime_ms"],
-            "memory_kb": row["memory_kb"],
-            "solved_count": row["solved_count"],
-            "total_score": row["total_score"],
-            "penalty": row["penalty"],
-            "last_ac_time": row["last_ac_time"],
-            "cells": {str(k): v for k, v in row["cells"].items()},
-            "best_ac": {str(k): list(v) for k, v in row["best_ac"].items()},
-        })
-    RANKING_CACHE[cache_key] = {"signature": signature, "created_ts": current_ts, "rows": cache_rows}
-    return rankings
-
-
-def build_contest_score_rows(db: Session, contest: Contest) -> list[list]:
-    links = [link for link in contest.problem_links if not link.exclude_from_ranking]
-    links.sort(key=lambda link: (link.order_index, link.problem_id))
-    if not links:
-        return [["message"], ["순위에 반영되는 문제가 없습니다."]]
-
-    header = ["rank", "username", "full_name", "student_id"]
-    if getattr(contest, "score_enabled", False):
-        header.append("total_score")
-    header += ["solved_count", "penalty"] + [f"{link.label}({int(link.score or 0)}점)" for link in links]
-
-    rows = [header]
-    for row in build_contest_rankings(db, contest):
-        submitter = row.get("user")
-        body = [
-            row["rank"],
-            csv_display_username(submitter),
-            "" if getattr(submitter, "is_deleted", False) else getattr(submitter, "full_name", ""),
-            "" if getattr(submitter, "is_deleted", False) else getattr(submitter, "student_id", ""),
-        ]
-        if getattr(contest, "score_enabled", False):
-            body.append(row.get("total_score", 0))
-        body += [row.get("solved_count", 0), row.get("penalty", 0)]
-        body += [row.get("cells", {}).get(link.problem_id, row.get("cells", {}).get(str(link.problem_id), "")) for link in links]
-        rows.append(body)
-    return rows
 
 
 def can_view_submission_code(viewer: Optional[User], submission: Submission) -> bool:
@@ -1912,224 +655,12 @@ def can_view_submission_detail_message(viewer: Optional[User], submission: Submi
     return bool(viewer and viewer.is_admin)
 
 
-def safe_filename(value: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_.-]+", "_", value or "unknown").strip("_") or "unknown"
-
-
-def extension_for_language(language: str) -> str:
-    return {
-        "python": "py",
-        "c": "c",
-        "cpp": "cpp",
-        "java": "java",
-    }.get(normalize_language(language), "txt")
-
-
-
-def build_final_code_zip(contest: Contest, db: Session) -> io.BytesIO:
-    links = sorted(contest.problem_links, key=lambda link: (link.order_index, link.problem_id))
-    link_by_problem_id = {link.problem_id: link for link in links}
-    latest: dict[tuple[int, int], Submission] = {}
-    submissions = db.query(Submission).filter(Submission.contest_id == contest.id).order_by(Submission.id.asc()).all()
-    for submission in submissions:
-        if submission.user_id is None or submission.problem_id not in link_by_problem_id:
-            continue
-        latest[(submission.user_id, submission.problem_id)] = submission
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-        if not latest:
-            zf.writestr("README.txt", "제출 코드가 없습니다.\n")
-        for (user_id, problem_id), submission in sorted(latest.items(), key=lambda item: (csv_display_username(item[1].user) if item[1].user else "", link_by_problem_id[item[0][1]].order_index)):
-            username = safe_filename(csv_display_username(submission.user) if submission.user else f"user_{user_id}")
-            link = link_by_problem_id[problem_id]
-            ext = extension_for_language(submission.language)
-            filename = f"{username}/{link.label}_{problem_id}_submission_{submission.id}_{submission.result}.{ext}"
-            zf.writestr(filename, submission.code or "")
-    buffer.seek(0)
-    return buffer
-
-
-def zip_response(filename: str, buffer: io.BytesIO) -> StreamingResponse:
-    return StreamingResponse(buffer, media_type="application/zip", headers={"Content-Disposition": f"attachment; filename={filename}"})
-
-
-
-def validate_submission_payload(language: str, code: str) -> None:
-    language = normalize_language(language)
-    if language not in SUPPORTED_LANGUAGES:
-        raise HTTPException(status_code=400, detail="지원하지 않는 언어입니다.")
-    if len(code.encode("utf-8")) > 65536:
-        raise HTTPException(status_code=400, detail="제출 코드가 너무 큽니다. 현재 제한은 64KB입니다.")
-
-
-
-def parse_allowed_languages(raw: str | None) -> list[str]:
-    values: list[str] = []
-    for token in re.split(r"[\s,]+", raw or ""):
-        lang = normalize_language(token)
-        if lang in SUPPORTED_LANGUAGES and lang not in values:
-            values.append(lang)
-    return values or ["python"]
-
-
-def language_options_for_problem(problem: Problem) -> list[dict]:
-    allowed = set(parse_allowed_languages(getattr(problem, "allowed_languages", "python")))
-    return [{"value": key, "label": language_label(key)} for key in SUPPORTED_LANGUAGES if key in allowed]
-
-
-def problem_effective_time_limit(problem: Problem, language: str) -> int:
-    return effective_time_limit_for_language(
-        getattr(problem, "time_limit", 2),
-        language,
-        getattr(problem, "python_time_limit", None),
-        getattr(problem, "c_time_limit", None),
-        getattr(problem, "cpp_time_limit", None),
-        getattr(problem, "java_time_limit", None),
-    )
-
-def language_time_limit_summary(problem: Problem) -> str:
-    parts = []
-    for lang in ["python", "c", "cpp", "java"]:
-        if lang in set(parse_allowed_languages(getattr(problem, "allowed_languages", "python"))):
-            parts.append(f"{language_label(lang)} {problem_effective_time_limit(problem, lang)}초")
-    return ", ".join(parts) if parts else "-"
-
-def optional_time_limit(value) -> int | None:
-    try:
-        if value is None or str(value).strip() == "":
-            return None
-        v = int(value)
-    except (TypeError, ValueError):
-        return None
-    return max(1, min(60, v))
-
-
-def allowed_language_labels(problem: Problem) -> str:
-    return ", ".join(language_label(lang) for lang in parse_allowed_languages(getattr(problem, "allowed_languages", "python")))
-
-
-def testcase_status_for_problem(problem_id: int) -> dict:
-    tests_dir = problem_dir(problem_id) / "tests"
-    input_files = sorted(tests_dir.glob("*.in")) if tests_dir.exists() else []
-    output_files = sorted(tests_dir.glob("*.out")) if tests_dir.exists() else []
-    missing_outputs = [path.name for path in input_files if not path.with_suffix(".out").exists()]
-    missing_inputs = [path.name for path in output_files if not path.with_suffix(".in").exists()]
-    empty_outputs = [path.name for path in output_files if path.exists() and path.stat().st_size == 0]
-    issues = []
-    if not tests_dir.exists():
-        issues.append("tests 폴더 없음")
-    if tests_dir.exists() and not input_files:
-        issues.append("입력 테스트케이스 없음")
-    if missing_outputs:
-        issues.append("출력 파일 누락: " + ", ".join(missing_outputs[:5]))
-    if missing_inputs:
-        issues.append("입력 파일 누락: " + ", ".join(missing_inputs[:5]))
-    if empty_outputs:
-        issues.append("빈 출력 파일: " + ", ".join(empty_outputs[:5]))
-    return {
-        "input_count": len(input_files),
-        "output_count": len(output_files),
-        "pair_count": len([path for path in input_files if path.with_suffix(".out").exists()]),
-        "missing_inputs": missing_inputs,
-        "missing_outputs": missing_outputs,
-        "empty_outputs": empty_outputs,
-        "issues": issues,
-        "ok": not issues,
-    }
-
-
-def problem_status_badges(problem: Problem) -> list[dict]:
-    badges = []
-    badges.append({"label": "공개" if problem.is_public else "비공개", "kind": "ok" if problem.is_public else "danger"})
-    badges.append({"label": "제출 가능" if problem.is_judge_ready else "채점 준비 중", "kind": "ok" if problem.is_judge_ready else "danger"})
-    if problem.is_contest_only:
-        badges.append({"label": "대회 전용", "kind": "danger"})
-    if getattr(problem, "origin_type", "regular") == "group_contest":
-        badges.append({"label": "그룹 대회 문제", "kind": "info"})
-    if getattr(problem, "force_private_submission", False):
-        badges.append({"label": "코드 비공개", "kind": "info"})
-    if getattr(problem, "review_status", "none") == "review_pending":
-        badges.append({"label": "공개 검토 요청", "kind": "danger"})
-    tc = testcase_status_for_problem(problem.id)
-    badges.append({"label": f"테케 {tc['pair_count']}개" if tc["ok"] else "테케 점검 필요", "kind": "ok" if tc["ok"] else "danger"})
-    return badges
-
-
 templates.env.globals["allowed_language_labels"] = allowed_language_labels
 templates.env.globals["language_time_limit_summary"] = language_time_limit_summary
 templates.env.globals["problem_effective_time_limit"] = problem_effective_time_limit
 templates.env.globals["language_options_for_problem"] = language_options_for_problem
 templates.env.globals["testcase_status_for_problem"] = testcase_status_for_problem
 templates.env.globals["problem_status_badges"] = problem_status_badges
-
-def language_allowed_for_problem(problem: Problem, language: str) -> bool:
-    return normalize_language(language) in set(parse_allowed_languages(getattr(problem, "allowed_languages", "python")))
-
-def judge_priority_for_submission(db: Session | None, submission: Submission) -> int:
-    if db is None:
-        problem = getattr(submission, "problem", None)
-    else:
-        problem = getattr(submission, "problem", None) or db.query(Problem).filter(Problem.id == submission.problem_id).first()
-    return max(-100, min(100, int(getattr(problem, "judge_priority", 0) or 0)))
-
-
-def enqueue_submission(submission: Submission, reason: str = "채점 대기 중입니다.", db: Session | None = None, job_type: str = "judge") -> JudgeJob | None:
-    if db is not None:
-        db.query(Submission).filter(Submission.id == submission.id).with_for_update().one()
-    submission.result = "WAITING"
-    submission.judge_status = "PENDING"
-    submission.detail = reason
-    submission.runtime_ms = 0
-    submission.memory_kb = 0
-    if db is None:
-        return None
-    # 같은 제출에 대해 남아 있는 진행/실패 job은 새 채점 요청으로 정리한다.
-    # FAILED job도 함께 정리해야 재채점 성공 후 과거 실패가 큐 실패 목록에 계속 남지 않는다.
-    db.query(JudgeJob).filter(
-        JudgeJob.submission_id == submission.id,
-        JudgeJob.status.in_(["QUEUED", "RUNNING", "FAILED"]),
-    ).update({
-        JudgeJob.status: "CANCELED",
-        JudgeJob.finished_at: utc_now(),
-        JudgeJob.error_message: "새 채점 요청으로 취소됨",
-    }, synchronize_session=False)
-    job = JudgeJob(submission_id=submission.id, job_type=job_type, status="QUEUED", priority=judge_priority_for_submission(db, submission), created_at=utc_now())
-    db.add(job)
-    return job
-
-
-def rejudge_submission(submission: Submission, db: Session | None = None) -> None:
-    # 원격 워커가 비동기 judge_jobs 큐에서 다시 채점하도록 대기열에 넣는다.
-    enqueue_submission(submission, "재채점 대기 중입니다.", db=db, job_type="rejudge")
-
-
-def normalize_rejudge_language_filters(raw_languages: list[str] | None) -> list[str]:
-    """관리자 재채점 필터에서 넘어온 언어 값을 내부 표준 언어 코드로 정리한다."""
-    languages: list[str] = []
-    for raw in raw_languages or []:
-        lang = normalize_language(raw)
-        if lang in SUPPORTED_LANGUAGES and lang not in languages:
-            languages.append(lang)
-    return languages
-
-
-def submission_matches_languages(submission: Submission, languages: list[str]) -> bool:
-    if not languages:
-        return True
-    return normalize_language(submission.language) in set(languages)
-
-
-def rejudge_submissions_in_batches(db: Session, submissions: list[Submission], languages: list[str] | None = None, commit_every: int = 100) -> int:
-    selected_languages = languages or []
-    count = 0
-    for submission in submissions:
-        if not submission_matches_languages(submission, selected_languages):
-            continue
-        rejudge_submission(submission, db=db)
-        count += 1
-        if count % commit_every == 0:
-            db.commit()
-    return count
 
 
 def render_contest_404(request: Request, user: Optional[User], contest: Optional[Contest] = None):
@@ -2152,179 +683,6 @@ def render_contest_form(request, user, db, start_time=None, end_time=None, error
         "default_end": end_time or format_datetime_local(default_end_dt),
         "error": error,
     })
-
-
-def get_group_membership(db: Session, user: Optional[User], group: Optional[Group]) -> Optional[GroupMember]:
-    if user is None or group is None:
-        return None
-    return db.query(GroupMember).filter(GroupMember.group_id == group.id, GroupMember.user_id == user.id).first()
-
-
-def is_group_member(user: Optional[User], group: Group) -> bool:
-    if user is None:
-        return False
-    if user.is_admin or group.owner_id == user.id:
-        return True
-    return any(member.user_id == user.id for member in group.members)
-
-
-def is_group_manager(user: Optional[User], group: Group, db: Optional[Session] = None) -> bool:
-    if user is None:
-        return False
-    if user.is_admin or group.owner_id == user.id:
-        return True
-    membership = None
-    if db is not None:
-        membership = get_group_membership(db, user, group)
-    else:
-        membership = next((member for member in group.members if member.user_id == user.id), None)
-    return bool(membership and membership.role in {"owner", "admin"})
-
-
-def is_group_owner_or_site_admin(user: Optional[User], group: Group) -> bool:
-    return bool(user and (user.is_admin or group.owner_id == user.id))
-
-
-def require_group_owner_or_site_admin(user: User, group: Group) -> None:
-    if not is_group_owner_or_site_admin(user, group):
-        raise HTTPException(status_code=403, detail="그룹 소유자 또는 OJ 관리자만 사용할 수 있습니다.")
-
-
-def require_group_owner_or_admin(user: User, group: Group) -> None:
-    # 기존 라우트 호환용 이름. 실제 의미는 그룹 관리자 이상이다.
-    if not is_group_manager(user, group):
-        raise HTTPException(status_code=403, detail="그룹 관리자 이상만 사용할 수 있습니다.")
-
-
-def can_view_group(user: Optional[User], group: Group) -> bool:
-    return group.is_public or is_group_member(user, group)
-
-
-def user_can_manage_group(user: Optional[User], group: Group) -> bool:
-    return is_group_manager(user, group)
-
-
-def is_approved_school_group(group: Optional[Group]) -> bool:
-    return bool(group and group.is_school_group and group.school_group_request_status == "approved")
-
-
-def can_manage_school_group_members(user: Optional[User], group: Optional[Group], db: Optional[Session] = None) -> bool:
-    if user is None or group is None:
-        return False
-    return bool(is_approved_school_group(group) and is_group_manager(user, group, db))
-
-
-def require_school_group_member_admin(user: User, group: Group, db: Optional[Session] = None) -> None:
-    if not can_manage_school_group_members(user, group, db):
-        raise HTTPException(status_code=403, detail="회원 비밀번호 초기화와 CSV 일괄 추가는 승인된 학교 분반 그룹에서만 사용할 수 있습니다.")
-
-
-def can_create_group_contest_problem(user: Optional[User], group: Optional[Group], db: Optional[Session] = None) -> bool:
-    if user is None or group is None:
-        return False
-    if user.is_admin:
-        return True
-    return bool(group.is_school_group and is_group_manager(user, group, db))
-
-
-def build_group_contest_problem_code(group_id: int, contest_id: int, label: str) -> str:
-    return f"G{group_id}-C{contest_id}-{label}"
-
-
-def can_edit_problem(user: Optional[User], problem: Optional[Problem], db: Session) -> bool:
-    if user is None or problem is None:
-        return False
-    if user.is_admin:
-        return True
-    if problem.origin_type != "group_contest" or problem.origin_group_id is None:
-        return False
-    group = db.query(Group).filter(Group.id == problem.origin_group_id).first()
-    # 그룹 대회에서 생성된 문제는 생성 권한 단계에서 이미 학교 분반 그룹으로 제한한다.
-    # 이후 수정은 해당 출처 그룹의 관리자/소유자에게 허용해야 한다.
-    return bool(group and is_group_manager(user, group, db))
-
-
-def can_manage_problem_public_settings(user: Optional[User], problem: Optional[Problem]) -> bool:
-    return bool(user and user.is_admin)
-
-def permission_role_label(user: Optional[User], group: Optional[Group] = None) -> str:
-    if user is None:
-        return "비로그인"
-    if user.is_admin:
-        return "OJ 관리자"
-    if group is not None and is_group_manager(user, group):
-        return "학교 분반 그룹 관리자" if group.is_school_group else "일반 그룹 관리자"
-    return "일반 사용자"
-
-
-def can_manage_contest(user: Optional[User], contest: Optional[Contest], db: Session) -> bool:
-    if user is None or contest is None:
-        return False
-    if user.is_admin:
-        return True
-    group_contest = db.query(GroupContest).filter(GroupContest.contest_id == contest.id).first()
-    if group_contest is None:
-        return False
-    group = db.query(Group).filter(Group.id == group_contest.group_id).first()
-    return bool(group and is_group_manager(user, group, db))
-
-
-def can_view_submission(user: Optional[User], submission: Optional[Submission]) -> bool:
-    if submission is None:
-        return False
-    if user and user.is_admin:
-        return True
-    return bool(user and submission.user_id == user.id)
-
-
-def visible_submissions_query(db: Session, user: Optional[User]):
-    """Apply the same result visibility to lists, home, detail and status APIs."""
-    query = db.query(Submission)
-    if user and user.is_admin:
-        return query
-    group_ids = set()
-    if user:
-        group_ids.update(row[0] for row in db.query(GroupMember.group_id).filter(GroupMember.user_id == user.id))
-        group_ids.update(row[0] for row in db.query(Group.id).filter(Group.owner_id == user.id))
-    visible_ids = []
-    freeze_conditions = []
-    grouped = {}
-    for link in db.query(GroupContest).all():
-        grouped.setdefault(link.contest_id, []).append(link.group_id)
-    for contest in db.query(Contest).all():
-        if (not contest.is_public or contest.hide_ranking or not contest_has_started(contest)
-                or any(gid not in group_ids for gid in grouped.get(contest.id, []))):
-            continue
-        visible_ids.append(contest.id)
-        cutoff = scoreboard_freeze_cutoff_for_user(user, contest)
-        if cutoff is not None:
-            freeze_conditions.append(or_(Submission.contest_id != contest.id,
-                                         Submission.created_at < local_to_utc(cutoff)))
-    normal = and_(
-        Submission.contest_id.is_(None),
-        Submission.problem.has(and_(Problem.is_public == True, Problem.is_contest_only == False)),
-        or_(Submission.practice_id.is_(None),
-            Submission.practice.has(GroupPractice.group_id.in_(group_ids))),
-    )
-    contest_result = and_(Submission.contest_id.in_(visible_ids), *freeze_conditions)
-    own = Submission.user_id == user.id if user else False
-    return query.filter(or_(own, normal, contest_result))
-
-
-def require_visible_submission(db: Session, user: Optional[User], submission_id: int):
-    submission = visible_submissions_query(db, user).filter(Submission.id == submission_id).first()
-    if submission is None:
-        raise HTTPException(status_code=404, detail="Submission not found")
-    return submission
-
-
-def collect_permission_summary(db: Session) -> list[dict]:
-    return [
-        {"role": "OJ 관리자", "group_manage": "전체 가능", "contest_manage": "전체 가능", "problem_edit": "전체 가능", "submission_view": "전체 가능", "publish": "가능"},
-        {"role": "학교 분반 그룹 관리자", "group_manage": "소속 그룹 가능", "contest_manage": "소속 그룹 대회 가능", "problem_edit": "그룹 대회 생성 문제 가능", "submission_view": "소속 대회 중심", "publish": "검토 요청 가능"},
-        {"role": "일반 그룹 관리자", "group_manage": "소속 그룹 가능", "contest_manage": "소속 그룹 대회 가능", "problem_edit": "기존 공개 문제 직접 수정 불가", "submission_view": "소속 대회 중심", "publish": "불가"},
-        {"role": "일반 사용자", "group_manage": "불가", "contest_manage": "불가", "problem_edit": "불가", "submission_view": "본인 제출 중심", "publish": "불가"},
-    ]
 
 
 def next_site_contest_display_number(db: Session) -> int:
@@ -2361,151 +719,6 @@ def safe_upload_filename(filename: str) -> str:
     return cleaned or "attachment"
 
 
-def active_group_contest_ids(db: Session) -> set[int]:
-    current = now()
-    rows = (
-        db.query(GroupContest.group_id)
-        .join(Contest, GroupContest.contest_id == Contest.id)
-        .filter(GroupContest.group_id.isnot(None), Contest.start_time <= current, Contest.end_time >= current, Contest.is_ended == False)  # noqa: E712
-        .distinct()
-        .all()
-    )
-    return {row[0] for row in rows}
-
-
-def require_group_contest_problem_create_allowed(user: User, contest: Contest, db: Session) -> Optional[GroupContest]:
-    group_contest = db.query(GroupContest).filter(GroupContest.contest_id == contest.id).first()
-    if group_contest is None:
-        if not user.is_admin:
-            raise HTTPException(status_code=403, detail="OJ 관리자만 일반 대회용 새 문제를 등록할 수 있습니다.")
-        return None
-    group = group_contest.group
-    if not can_create_group_contest_problem(user, group, db):
-        raise HTTPException(status_code=403, detail="학교 분반 그룹의 관리자만 그룹 대회용 새 문제를 등록할 수 있습니다.")
-    return group_contest
-
-
-def require_group_contest_access(user: Optional[User], contest: Contest, db: Session) -> None:
-    group_contest = db.query(GroupContest).filter(GroupContest.contest_id == contest.id).first()
-    if group_contest is None:
-        if not contest.is_public and not (user and user.is_admin):
-            raise HTTPException(status_code=404, detail="Contest not found")
-        return
-    if user is None:
-        raise HTTPException(status_code=403, detail="그룹 회원만 접근할 수 있는 대회입니다.")
-    if user.is_admin:
-        return
-    group = group_contest.group
-    if group is None:
-        raise HTTPException(status_code=404, detail="삭제된 그룹의 대회는 OJ 관리자만 확인할 수 있습니다.")
-    if not is_group_member(user, group):
-        raise HTTPException(status_code=403, detail="해당 그룹 회원만 접근할 수 있는 대회입니다.")
-    if not contest.is_public and not is_group_manager(user, group, db):
-        raise HTTPException(status_code=404, detail="비공개 그룹 대회입니다.")
-
-
-def require_contest_manager(user: User, contest: Contest, db: Session) -> None:
-    if user.is_admin:
-        return
-    group_contest = db.query(GroupContest).filter(GroupContest.contest_id == contest.id).first()
-    if group_contest is not None and group_contest.group is not None and is_group_manager(user, group_contest.group, db):
-        return
-    raise HTTPException(status_code=403, detail="대회 관리자 권한이 필요합니다.")
-
-
-def group_practice_is_closed(practice: GroupPractice) -> bool:
-    return bool(practice.end_time is not None and now() >= practice.end_time)
-
-
-def group_practice_is_open(practice: GroupPractice) -> bool:
-    current = now()
-    if practice.start_time and current < practice.start_time:
-        return False
-    if practice.end_time and current > practice.end_time:
-        return False
-    return True
-
-
-def times_overlap(start_a: datetime, end_a: datetime, start_b: datetime, end_b: datetime) -> bool:
-    return start_a < end_b and end_a > start_b
-
-
-def get_active_school_exam_lock(db: Session, user: Optional[User]) -> Optional[dict]:
-    if user is None or user.is_admin:
-        return None
-    current = now()
-    rows = (
-        db.query(GroupContest)
-        .join(Group, GroupContest.group_id == Group.id)
-        .join(Contest, GroupContest.contest_id == Contest.id)
-        .filter(
-            Group.is_school_group == True,  # noqa: E712
-            Contest.is_exam_mode == True,  # noqa: E712
-            Contest.is_ended == False,  # noqa: E712
-            Contest.start_time <= current,
-            Contest.end_time > current,
-        )
-        .order_by(Contest.end_time.asc(), GroupContest.id.asc())
-        .all()
-    )
-    for group_contest in rows:
-        group = group_contest.group
-        contest = group_contest.contest
-        if group is None or contest is None:
-            continue
-        membership = get_group_membership(db, user, group)
-        if membership is None and group.owner_id != user.id:
-            continue
-        if is_group_manager(user, group, db):
-            continue
-        return {"group": group, "group_contest": group_contest, "contest": contest}
-    return None
-
-
-def validate_school_exam_contest_overlap(db: Session, group: Group, start_time: datetime, end_time: datetime, *, exclude_contest_id: int | None = None) -> None:
-    if not group.is_school_group:
-        return
-    member_ids = {member.user_id for member in group.members}
-    member_ids.add(group.owner_id)
-    if not member_ids:
-        return
-    existing = (
-        db.query(GroupContest)
-        .join(Group, GroupContest.group_id == Group.id)
-        .join(Contest, GroupContest.contest_id == Contest.id)
-        .filter(
-            Group.is_school_group == True,  # noqa: E712
-            Contest.is_exam_mode == True,  # noqa: E712
-            Contest.start_time < end_time,
-            Contest.end_time > start_time,
-        )
-        .all()
-    )
-    for other in existing:
-        if other.contest_id is None or other.group is None or other.contest is None:
-            continue
-        if exclude_contest_id is not None and other.contest_id == exclude_contest_id:
-            continue
-        other_member_ids = {member.user_id for member in other.group.members}
-        other_member_ids.add(other.group.owner_id)
-        overlap_ids = sorted(member_ids & other_member_ids)
-        if overlap_ids:
-            users = db.query(User).filter(User.id.in_(overlap_ids)).order_by(User.username.asc()).limit(10).all()
-            names = ", ".join(user.username for user in users)
-            more = " 등" if len(overlap_ids) > 10 else ""
-            raise ValueError(
-                f"학교 분반 그룹 시험 시간이 겹칩니다. 겹치는 그룹: {other.group.name}, 겹치는 사용자: {names}{more}"
-            )
-
-
-
-
-def contest_editorial_visible_to(user: Optional[User], contest: Contest, editorial_count: int) -> bool:
-    if user and user.is_admin:
-        return True
-    return contest_is_closed(contest) and editorial_count > 0
-
-
 def save_editorial_image(file: UploadFile | None, contest_id: int, problem_id: int) -> str:
     target_dir = Path("uploads/editorials") / str(contest_id)
     filename = save_validated_image_upload(file, target_dir, f"problem_{problem_id}_")
@@ -2528,6 +741,7 @@ def is_allowed_during_school_exam(lock: dict, path: str, method: str) -> bool:
 
     allowed_exact = {
         f"/contests/{contest_id}/banner",
+        f"/contests/{contest_id}/live",
         "/api/worker-count",
         f"/groups/{group_id}",
         f"/contests/{contest_id}",
@@ -2638,72 +852,6 @@ app.add_middleware(
     same_site="lax",
     https_only=os.getenv("SESSION_COOKIE_SECURE", "0").lower() in {"1", "true", "yes", "on"},
 )
-
-
-def parse_id_list(raw: str) -> list[int]:
-    values: list[int] = []
-    for token in re.split(r"[\s,]+", raw or ""):
-        token = token.strip()
-        if not token:
-            continue
-        if not token.isdigit():
-            raise ValueError("문제 번호는 숫자만 입력할 수 있습니다.")
-        pid = int(token)
-        if pid not in values:
-            values.append(pid)
-    return values
-
-
-def relabel_group_problemset_items(db: Session, problem_set_id: int) -> None:
-    items = db.query(GroupProblemSetProblem).filter(GroupProblemSetProblem.problem_set_id == problem_set_id).order_by(GroupProblemSetProblem.order_index.asc(), GroupProblemSetProblem.id.asc()).all()
-    for index, item in enumerate(items):
-        item.order_index = index
-
-
-def relabel_group_practice_items(db: Session, practice_id: int) -> None:
-    items = db.query(GroupPracticeProblem).filter(GroupPracticeProblem.practice_id == practice_id).order_by(GroupPracticeProblem.order_index.asc(), GroupPracticeProblem.id.asc()).all()
-    for index, item in enumerate(items):
-        item.order_index = index
-
-
-def practice_results(db, practice, users, items):
-    """Use practice submissions first, then legacy regular submissions within the window."""
-    results = {}
-    if users and items:
-        base = db.query(Submission.user_id, Submission.problem_id, Submission.result).filter(
-            Submission.user_id.in_([u.id for u in users]),
-            Submission.problem_id.in_([item.problem_id for item in items])
-        ).order_by(Submission.id)
-        exact = base.filter(Submission.practice_id == practice.id)
-        for uid, pid, result in exact:
-            results.setdefault((uid, pid), []).append(result)
-        if practice.start_time or practice.end_time:
-            legacy = base.filter(Submission.practice_id.is_(None), Submission.contest_id.is_(None))
-            if practice.start_time:
-                legacy = legacy.filter(Submission.created_at >= local_to_utc(practice.start_time))
-            if practice.end_time:
-                legacy = legacy.filter(Submission.created_at <= local_to_utc(practice.end_time))
-            exact_keys = set(results)
-            for uid, pid, result in legacy:
-                if (uid, pid) not in exact_keys:
-                    results.setdefault((uid, pid), []).append(result)
-
-    board = []
-    for user in users:
-        cells = []
-        for item in items:
-            outcomes = results.get((user.id, item.problem_id), [])
-            solved = "AC" in outcomes
-            attempts = outcomes.index("AC") + 1 if solved else len(outcomes)
-            cells.append(dict(problem=item.problem, attempts=attempts, solved=solved))
-        board.append(dict(user=user, cells=cells, solved_count=sum(c["solved"] for c in cells)))
-    return board
-
-
-def build_practice_board(db: Session, practice: GroupPractice, members: list[GroupMember], items: list[GroupPracticeProblem]) -> list[dict]:
-    board = practice_results(db, practice, [member.user for member in members if member.user], items)
-    return sorted(board, key=lambda row: (-row["solved_count"], row["user"].username))
-
 
 
 def today_start() -> datetime:
@@ -2839,13 +987,6 @@ def active_home_contests(db: Session, user: Optional[User], limit: int = 2) -> l
     return query.order_by(Contest.start_time.asc(), Contest.end_time.asc()).limit(limit).all()
 
 
-def current_solve_streak(dates, today):
-    check_day = today
-    while check_day.isoformat() in dates:
-        check_day -= timedelta(days=1)
-    return (today - check_day).days
-
-
 def home_learning(db: Session, user: Optional[User]):
     if not user:
         return None, 0
@@ -2947,7 +1088,6 @@ def api_front_status(request: Request, db: Session = Depends(get_db)):
     }
 
 
-
 @app.get("/api/active-heartbeat")
 def api_active_heartbeat(request: Request):
     return {"online_user_count": register_active_visitor(request)}
@@ -2961,43 +1101,6 @@ def api_home_status(request: Request, db: Session = Depends(get_db)):
         "online_user_count": count_active_visitors(),
         "queue": front_queue_status(db),
         "recent_submissions": home_recent_submission_logs(db, user),
-    }
-
-
-def regular_submissions(query):
-    """Use the public problem list's scope for both catalog and profile aggregates."""
-    return query.join(Problem, Submission.problem_id == Problem.id).filter(
-        Problem.is_public.is_(True), Problem.is_contest_only.is_(False),
-        Submission.contest_id.is_(None), Submission.practice_id.is_(None),
-        Submission.judge_status == "DONE", Submission.result.in_(("AC", "WA", "TLE", "MLE", "RE", "CE")),
-    )
-
-
-def profile_solve_stats(db: Session, problem_ids):
-    """Count each solver's attempts through their first accepted regular submission."""
-    attempts = regular_submissions(db.query(
-        Submission.problem_id, Submission.user_id, Submission.result,
-        func.row_number().over(partition_by=(Submission.problem_id, Submission.user_id),
-                               order_by=Submission.id).label("attempt"),
-    )).filter(Submission.problem_id.in_(problem_ids), Submission.user_id.is_not(None)).subquery()
-    first_ac = db.query(
-        attempts.c.problem_id, func.min(attempts.c.attempt).label("tries")
-    ).filter(attempts.c.result == "AC").group_by(attempts.c.problem_id, attempts.c.user_id).subquery()
-    rows = db.query(first_ac.c.problem_id, func.count(), func.avg(first_ac.c.tries)).group_by(first_ac.c.problem_id)
-    return {pid: {"solvers": count, "average": f"{avg:.2f}"} for pid, count, avg in rows}
-
-
-def catalog_stats(db: Session) -> dict[int, dict]:
-    accepted = Submission.result == "AC"
-    rows = regular_submissions(db.query(
-        Submission.problem_id,
-        func.count(func.distinct(case((accepted, Submission.user_id)))),
-        func.count(Submission.id),
-        func.sum(case((accepted, 1), else_=0)),
-    )).group_by(Submission.problem_id)
-    return {
-        pid: {"solvers": solvers, "total": total, "rate": f"{ac / total:.1%}"}
-        for pid, solvers, total, ac in rows
     }
 
 
@@ -3443,7 +1546,6 @@ def register(request: Request, username: str = Form(...), password: str = Form(.
     return RedirectResponse(url="/login?registered=1", status_code=303)
 
 
-
 @app.get("/login", response_class=HTMLResponse)
 def login_page(request: Request, db: Session = Depends(get_db)):
     return templates.TemplateResponse("login.html", {"request": request, "user": get_current_user(request, db), "error": request.query_params.get("error", "")})
@@ -3686,6 +1788,22 @@ def validate_target(db, user, problem_id, language, code, contest_id, practice_i
     return problem, language, practice, contest
 
 
+@app.get("/api/editor/history")
+def editor_history(request: Request, problem_id: int, language: str, contest_id: int | None = None,
+                   practice_id: int | None = None, db: Session = Depends(get_db)):
+    user = require_login(request, db)
+    _, language, _, contest = validate_target(db, user, problem_id, language, "history", contest_id, practice_id)
+    if contest and contest.is_exam_mode:
+        raise HTTPException(403)
+    rows = (db.query(Submission.id, Submission.code, Submission.result, Submission.created_at)
+            .filter_by(user_id=user.id, problem_id=problem_id, language=language,
+                       contest_id=contest_id, practice_id=practice_id)
+            .order_by(Submission.id.desc()).limit(10))
+    return JSONResponse([{"id": row.id, "code": row.code, "result": result_label(row.result),
+                          "time": format_kst(row.created_at)} for row in rows],
+                        headers={"Cache-Control": "private, no-store"})
+
+
 @app.post("/api/code-runs")
 def start_code_run(request: Request, problem_id: int = Form(...), language: str = Form(...),
                    code: str = Form(...), stdin: str = Form(""), contest_id: int | None = Form(None),
@@ -3701,11 +1819,30 @@ def start_code_run(request: Request, problem_id: int = Form(...), language: str 
     return JSONResponse({"run_id": run_id}, status_code=202, headers={"Cache-Control": "no-store"})
 
 
+@app.post("/admin/problems/{problem_id}/reference")
+def check_reference(problem_id: int, request: Request, language: str = Form(...),
+                    code: str = Form(...), db: Session = Depends(get_db)):
+    admin = require_admin(request, db)
+    db.query(User).filter_by(id=admin.id).with_for_update().one()
+    problem = db.get(Problem, problem_id)
+    if not problem:
+        raise HTTPException(404)
+    language = normalize_language(language)
+    validate_submission_payload(language, code)
+    if not code.strip() or "\x00" in code or not language_allowed_for_problem(problem, language):
+        raise HTTPException(400, "코드와 허용 언어를 확인하세요.")
+    run = trials.enqueue(db, admin.id, language, code, "", problem_effective_time_limit(problem, language),
+                         problem.memory_limit, reference=problem)
+    audit_log(db, request, admin, "reference_check", "problem", problem.id, language)
+    db.commit()
+    return JSONResponse({"run_id":run}, status_code=202, headers={"Cache-Control":"no-store"})
+
+
 @app.get("/api/code-runs/{run_id}")
 def code_run_status(run_id: str, request: Request, db: Session = Depends(get_db)):
     user = require_login(request, db)
     row = db.query(CodeRun).filter_by(user_id=user.id, run_id=run_id).filter(CodeRun.expires > utc_now()).first()
-    if not row:
+    if not row or (row.reference_problem_id is not None and not user.is_admin):
         return JSONResponse({}, 404, headers={"Cache-Control": "no-store"})
     return JSONResponse(dict(status=row.status, stdout=row.stdout, stderr=row.stderr,
                              runtime_ms=row.runtime_ms, memory_kb=row.memory_kb, truncated=row.truncated),
@@ -3725,6 +1862,8 @@ def submit(request: Request, problem_id: int = Form(...), language: str = Form(.
         if latest and (utc_now() - utc_naive(latest[0])).total_seconds() < SUBMIT_INTERVAL_SECONDS:
             raise HTTPException(status_code=429, detail="제출 간격이 너무 짧습니다. 잠시 후 다시 제출해 주세요.")
     problem, language, practice, contest = validate_target(db, user, problem_id, language, code, contest_id, practice_id)
+    if contest_id is not None:
+        event_ops.check_submission(db, contest_id, problem_id)
     if visibility not in {"private", "public", "accepted_only"}:
         visibility = "private"
     # 대회 제출은 타인이 볼 수 없도록 항상 비공개 처리
@@ -3816,8 +1955,6 @@ def render_submissions_page(request: Request, db: Session, only_mine: bool):
         "total_pages": total_pages,
         "total_count": total_count,
     })
-
-
 
 
 def _active_worker_count(db: Session) -> int:
@@ -4341,6 +2478,9 @@ def admin_system_status(request: Request, db: Session = Depends(get_db)):
     })
 
 
+app.include_router(event_ops.router(get_db, require_login, get_current_user))
+
+
 @app.get("/ranking", response_class=HTMLResponse)
 @app.get("/contests", response_class=HTMLResponse)
 def contests(request: Request, db: Session = Depends(get_db)):
@@ -4475,10 +2615,12 @@ def render_contest(request, db, contest_id, *, managing):
         require_contest_manager(user, contest, db)
     manager = can_manage_contest(user, contest, db)
     group_contest = db.query(GroupContest).filter_by(contest_id=contest.id).first()
-    problem_list_visible = managing or can_view_contest_problem_list(user, contest)
+    preview = not managing and manager and request.query_params.get("preview") == "1"
+    viewer = None if preview else user
+    problem_list_visible = managing or can_view_contest_problem_list(viewer, contest)
     problem_editable = managing and not contest_is_closed(contest) and not (
         contest.is_exam_mode and contest_has_started(contest) and not user.is_admin)
-    ranking_visible = not managing and problem_list_visible and contest_ranking_visible_to(user, contest)
+    ranking_visible = not managing and problem_list_visible and contest_ranking_visible_to(viewer, contest)
     tabs = {"overview": "기본 설정", "problems": "문제 관리"} if managing else {"problems": "문제"}
     if problem_editable:
         tabs["add-problem"] = "문제 추가"
@@ -4505,7 +2647,7 @@ def render_contest(request, db, contest_id, *, managing):
         else:
             questions_query = questions_query.filter(ContestQuestion.is_public == True)
     questions = questions_query.order_by(ContestQuestion.id.desc()).all()
-    freeze_cutoff = scoreboard_freeze_cutoff_for_user(user, contest)
+    freeze_cutoff = scoreboard_freeze_cutoff_for_user(viewer, contest)
     rankings = build_contest_rankings(db, contest, freeze_cutoff=freeze_cutoff) if ranking_visible else []
     editorial_rows = db.query(ContestEditorial).filter(ContestEditorial.contest_id == contest.id).all()
     editorial_map = {row.problem_id: row for row in editorial_rows}
@@ -4520,10 +2662,14 @@ def render_contest(request, db, contest_id, *, managing):
     if tab not in tabs:
         tab = next(iter(tabs))
     need_catalog = tab == "add-problem" and problem_editable
+    operations = managing and tab == "operations"
 
     return templates.TemplateResponse("contest_manage.html" if managing else "contest_detail.html", {
         "tabs": tabs, "tab": tab, "managing": managing, "problem_editable": problem_editable,
-        "manager": manager, "can_manage_contest": managing,
+        "manager": manager, "can_manage_contest": managing, "preview": preview,
+        "preflight": event_ops.preflight(contest, stats) if operations else None,
+        "monitor": event_ops.monitoring(db, contest) if operations else None,
+        "workers": _active_worker_count(db) if operations else None,
         "banner_style": banner_style(contest) if contest.is_public or manager else "cubes",
         "request": request,
         "user": user,
@@ -4607,8 +2753,6 @@ def group_practice_problem(group_id: int, practice_id: int, problem_id: int, req
     return templates.TemplateResponse("problem.html", {"request": request, "user": user, "problem": problem, "contest": None, "link": None, "practice": practice, "group": group, "now": now(), "language_options": language_options_for_problem(problem), "problem_tag_names": problem_tag_names(db, problem)})
 
 
-
-
 @app.post("/admin/contests/{contest_id}/editorials/{problem_id}")
 def update_contest_editorial(contest_id: int, problem_id: int, request: Request, content: str = Form(""), image: UploadFile = File(None), clear_image: str | None = Form(None), db: Session = Depends(get_db)):
     user = require_login(request, db)
@@ -4662,9 +2806,11 @@ def answer_question(question_id: int, request: Request, answer: str = Form(...),
     question.answer = answer
     question.is_public = is_public == "on"
     question.answered_at = now()
+    if question.user_id != user.id and answer.strip():
+        create_message(db, question.user_id, f"[질문 답변] {contest.title}"[:200],
+                       "대회의 질문 탭에서 답변을 확인해 주세요.", "contest_notice")
     db.commit()
     return RedirectResponse(url=f"/contests/{question.contest_id}/manage?tab=questions", status_code=303)
-
 
 
 def get_table_columns_for_check(db: Session, table_name: str) -> list[str]:
@@ -5158,7 +3304,6 @@ def admin_page(request: Request, db: Session = Depends(get_db)):
     })
 
 
-
 @app.get("/api/site-appearance")
 def api_site_appearance(db: Session = Depends(get_db)):
     return JSONResponse(appearance_snapshot(db.get(SiteAppearance, 1)), headers={"Cache-Control": "no-store"})
@@ -5404,7 +3549,6 @@ def admin_security_update_admin_role(user_id: int, request: Request, is_admin: s
         audit_log(db, request, admin, "admin_role_change", "user", target.id, f"관리자 권한 변경: {target.username} -> {'관리자' if target.is_admin else '일반'}")
     db.commit()
     return RedirectResponse(url="/admin/security", status_code=303)
-
 
 
 @app.get("/admin/audit-logs", response_class=HTMLResponse)
@@ -6311,7 +4455,6 @@ def select_home_practice(group_id: int, request: Request, practice_id: int = For
     return RedirectResponse(f"/groups/{group.id}/admin?tab=practice", status_code=303)
 
 
-
 @app.get("/groups/{group_id}/classroom", response_class=HTMLResponse)
 def class_history(request: Request, group_id: int, practice: int = 0, student: int = 0,
                   problem: int = 0, verdict: str = "", page: int = Query(1, ge=1, le=100000),
@@ -6345,7 +4488,8 @@ def class_history(request: Request, group_id: int, practice: int = 0, student: i
 
 @app.post("/groups/{group_id}/practices/{practice_id}/feedback")
 def practice_feedback(group_id: int, practice_id: int, request: Request, student: int = Form(...),
-                      submission_id: int = Form(0), content: str = Form(..., max_length=32000), db: Session = Depends(get_db)):
+                      submission_id: int = Form(0), line: int = Form(0, ge=0),
+                      content: str = Form(..., max_length=32000), db: Session = Depends(get_db)):
     user = require_login(request, db)
     group = db.get(Group, group_id)
     if not can_manage_school_group_members(user, group, db):
@@ -6364,7 +4508,12 @@ def practice_feedback(group_id: int, practice_id: int, request: Request, student
             Submission.practice_id == practice.id).first()
         if not attempt:
             raise HTTPException(404)
-        title = f"[과제 피드백] 제출 #{attempt.id} · {attempt.problem_id}번 · {practice.title} · {user.username}"
+        if line and (not user.is_admin and (attempt.problem.force_private_submission or attempt.problem.is_contest_only)):
+            raise HTTPException(403)
+        if line and line > len(attempt.code.splitlines()):
+            raise HTTPException(400, "제출 코드의 줄 번호를 확인하세요.")
+        where = f" · {line}행" if line else ""
+        title = f"[과제 피드백] 제출 #{attempt.id}{where} · {attempt.problem_id}번 · {practice.title} · {user.username}"
     create_message(db, student, title[:200], content, "feedback", related_group_id=group.id,
                    related_submission_id=submission_id or None)
     audit_log(db, request, user, "practice_feedback", "practice", practice.id, f"수신 회원 번호 {student}")
@@ -6397,6 +4546,7 @@ def group_practice_detail(group_id: int, practice_id: int, request: Request, db:
         "items": items,
         "board": board,
         "can_feedback": can_manage_school_group_members(user, group, db),
+        "membership": get_group_membership(db, user, group),
         "progress_rows": progress_rows,
         "can_manage": can_manage,
         "practice_is_closed": group_practice_is_closed,
@@ -6595,7 +4745,6 @@ def leave_group(group_id: int, request: Request, db: Session = Depends(get_db)):
     return RedirectResponse(url="/groups", status_code=303)
 
 
-
 @app.post("/groups/{group_id}/delete")
 def delete_group(group_id: int, request: Request, db: Session = Depends(get_db)):
     user = require_login(request, db)
@@ -6654,9 +4803,12 @@ def messages_page(request: Request, view: str = "", page: int = Query(1, ge=1, l
     user = require_login(request, db)
     inbox = db.query(Message).filter_by(user_id=user.id)
     pending = inbox.filter_by(message_type="group_invite", action_status="pending")
-    if view not in {"unread", "pending"}:
+    filters = {"unread": inbox.filter_by(is_read=False), "pending": pending,
+               "class": inbox.filter(Message.message_type.in_(["feedback", "code_view", "reminder", "group_notice"])),
+               "events": inbox.filter_by(message_type="contest_notice")}
+    if view not in filters:
         view = ""
-    query = {"unread": inbox.filter_by(is_read=False), "pending": pending}.get(view, inbox)
+    query = filters.get(view, inbox)
     size = 25
     pages = max(1, (query.count() + size - 1) // size)
     page = min(page, pages)
@@ -6962,8 +5114,6 @@ def edit_group_problemset_description(group_id: int, problem_set_id: int, reques
     return RedirectResponse(url=f"/groups/{group.id}/admin?tab=problemsets", status_code=303)
 
 
-
-
 @app.post("/admin/group-contests/{group_contest_id}/rejudge")
 def rejudge_group_contest(group_contest_id: int, request: Request, confirm_text: str = Form(""), db: Session = Depends(get_db)):
     user = require_login(request, db)
@@ -7199,8 +5349,6 @@ def create_group_practice(group_id: int, request: Request, title: str = Form(...
     return RedirectResponse(url=f"/groups/{group.id}/admin?tab=practice", status_code=303)
 
 
-
-
 @app.post("/groups/{group_id}/problemsets/{problem_set_id}/add-problem")
 def add_problem_to_group_problemset(group_id: int, problem_set_id: int, request: Request, problem_ids: str = Form(...), db: Session = Depends(get_db)):
     user = require_login(request, db)
@@ -7286,7 +5434,6 @@ def remove_problem_from_group_practice(group_id: int, practice_id: int, item_id:
     relabel_group_practice_items(db, practice_id)
     db.commit()
     return RedirectResponse(url=f"/groups/{group.id}/practices/{practice.id}", status_code=303)
-
 
 
 @app.post("/groups/{group_id}/problemsets/{problem_set_id}/reorder")
@@ -7712,9 +5859,6 @@ def reorder_contest_problems(contest_id: int, request: Request, ordered_problem_
     return RedirectResponse(url=f"/contests/{contest.id}/manage?tab=problems", status_code=303)
 
 
-
-
-
 def member_display_name(user: User | None) -> str:
     if user is None:
         return ""
@@ -7904,6 +6048,9 @@ def csv_response(filename: str, rows: list[list]) -> StreamingResponse:
     return StreamingResponse(io.BytesIO(data), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename={filename}"})
 
 
+app.include_router(class_actions.router(get_db, require_login, csv_response))
+
+
 @app.get("/admin/export/submissions.csv")
 def export_submissions_csv(request: Request, db: Session = Depends(get_db)):
     require_admin(request, db)
@@ -8045,8 +6192,6 @@ def export_group_practice_board_csv(practice_id: int, request: Request, db: Sess
     for row in board:
         rows.append([csv_display_username(row["user"]) if row["user"] else "", row["solved_count"]] + [f"AC/{cell['attempts']}" if cell["solved"] else (f"TRY/{cell['attempts']}" if cell["attempts"] else "") for cell in row["cells"]])
     return csv_response(f"group_practice_{practice.id}_board.csv", rows)
-
-
 
 
 @app.get("/admin/profile-assets", response_class=HTMLResponse)
@@ -8210,7 +6355,6 @@ def edit_user_profile(
         target.selected_profile_background_id = 0
     db.commit()
     return RedirectResponse(f"/users/{target.username}?message=프로필을 수정했습니다.", status_code=303)
-
 
 
 @app.post("/users/{username}/delete")

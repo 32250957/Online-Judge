@@ -186,3 +186,72 @@ def test_contest_workspaces_and_rename(db, event, app_main):
     db.expire_all()
     assert db.get(Contest, 1).title == db.query(GroupContest).one().title == "겨울 대회"
     assert db.query(Submission).count() == 4
+
+
+def test_contest_monitor_access_first_solve_and_control(event, app_main, db):
+    admin = event
+    # This fixture inserts explicit IDs. Advance the PostgreSQL sequence before the first real insert.
+    if db.get_bind().dialect.name == 'postgresql':
+        from sqlalchemy import text
+        db.execute(text("SELECT setval(pg_get_serial_sequence('submissions','id'), max(id)) FROM submissions"))
+        db.commit()
+    control = '/admin/contests/1/control'
+    headers = login(admin, 'operator')
+    with TestClient(app_main.app) as student:
+        login_headers = login(student)
+        assert student.get('/contests/1/manage?tab=operations').status_code == 403
+        assert student.post(control, headers=login_headers, data=dict(action='pause')).status_code == 403
+        monitor = admin.get('/contests/1/manage?tab=operations')
+        assert monitor.context['preflight']['flagged'] == 3
+        assert monitor.context['monitor']['total'] == 3
+        assert 'tests 폴더 없음' in monitor.text
+        for _ in range(2):
+            assert student.get('/contests/1?tab=ranking').text.count('title="최초 정답"') == 3
+        def change(act, **extra):
+            return admin.post(control, headers=headers, data=dict(action=act, **extra),
+                              follow_redirects=False).status_code
+        assert change('notice', notice='<script>hi</script>') == 303
+        assert '&lt;script&gt;hi' in student.get('/contests/1').text
+        assert change('pause', problem_id=2) == 303
+        assert student.get('/contests/1/live').json()['problems'] == ['B']
+        data = dict(contest_id=1, problem_id=2, code='pass', language='python')
+        assert admin.post('/submit', headers=headers, data=data).status_code == 409
+        assert change('resume', problem_id=2) == 303
+        assert change('pause') == 303
+        assert admin.post('/submit', headers=headers, data=data).status_code == 409
+        assert change('resume') == 303
+        contest = db.get(Contest, 1)
+        contest.scoreboard_freeze_enabled = True
+        contest.scoreboard_freeze_minutes = 70
+        db.commit()
+        frozen = app_main.contest_freeze_start_time(contest)
+        old = contest.end_time.isoformat()
+        assert change('extend', minutes=15, prior_end=old) == 303
+        assert change('extend', minutes=15, prior_end=old) == 409
+        db.refresh(contest)
+        assert app_main.contest_freeze_start_time(contest) == frozen
+        assert 'title="최초 정답"' not in admin.get('/contests/1?preview=1&tab=ranking').text
+        assert 'title="최초 정답"' not in student.get('/contests/1?tab=ranking').text
+        assert admin.post('/submit', headers=headers, data=data, follow_redirects=False).status_code == 303
+
+
+def test_admin_reference_and_preview_access(event, app_main, db):
+    from app.models import CodeRun
+    endpoint = '/admin/problems/1/reference'
+    with TestClient(app_main.app) as ordinary:
+        headers = login(ordinary)
+        payload = dict(code='print(1)', language='python')
+        assert ordinary.post(endpoint, headers=headers, data=payload).status_code == 403
+        admin = login(event, 'operator')
+        assert 'id="reference-form"' in event.get('/admin/problems/1/edit').text
+        result = event.post(endpoint, headers=admin, data=payload)
+        assert result.status_code == 202
+        status = '/api/code-runs/' + result.json()['run_id']
+        assert ordinary.get(status).status_code == 404
+        assert event.get(status).json()['status'] == 'QUEUED'
+        assert db.query(CodeRun).one().reference_problem_id == 1
+        assert db.query(Submission).count() == 4
+        db.get(Contest, 1).hide_ranking = True
+        db.commit()
+        assert 'tab=ranking' not in event.get('/contests/1?preview=1').text
+        assert 'tab=ranking' in event.get('/contests/1').text

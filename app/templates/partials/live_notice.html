@@ -1,0 +1,5 @@
+<div data-live-url="/contests/{{ contest.id }}/live" data-task="{{ link.label if link else '' }}" aria-live="polite">
+    <p class="pill" data-announcement {% if not contest.announcement %}hidden{% endif %}>{{ contest.announcement }}</p>
+    <p class="error-box" data-stopped {% if not contest.submission_paused and not (link and link.submission_paused) %}hidden{% endif %}>일시적으로 제출이 중지되었습니다.</p>
+</div>
+<script defer src="/static/event-live.js?v=1"></script>

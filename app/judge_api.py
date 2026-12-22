@@ -5,7 +5,7 @@ from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.database import SessionLocal
 from app import queue, trials
@@ -38,8 +38,16 @@ class Claim(Worker):
 
 
 class Attempt(Worker):
-    job_id: int = Field(gt=0, le=2147483647)
+    job_id: int = Field(ge=-2147483647, le=2147483647)
     lease: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+    @field_validator("job_id")
+    @classmethod
+    def nonzero_id(cls, value: int) -> int:
+        if value == 0:
+            raise ValueError("Invalid job identifier")
+        return value
 
 
 class Result(Attempt):
@@ -80,7 +88,9 @@ def run_result(body: RunResult):
 @app.post("/v1/heartbeat")
 def heartbeat(body: Attempt | Worker):
     with SessionLocal.begin() as db:
-        if isinstance(body, Attempt):
+        if isinstance(body, Attempt) and body.job_id < 0:
+            trials.reference_update(db, body)
+        elif isinstance(body, Attempt):
             pair = queue.owned(db, body.worker, body.job_id, body.lease)
             if not pair:
                 raise HTTPException(409)
@@ -93,7 +103,9 @@ def heartbeat(body: Attempt | Worker):
 @app.post("/v1/result")
 def result(body: Result):
     with SessionLocal.begin() as db:
-        if not queue.complete(db, body.worker, body.job_id, body.lease, body.result, body.detail,
+        if body.job_id < 0:
+            trials.reference_update(db, body, finished=True)
+        elif not queue.complete(db, body.worker, body.job_id, body.lease, body.result, body.detail,
                               body.runtime_ms, body.memory_kb):
             raise HTTPException(409)
     return {"ok": True}

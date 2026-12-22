@@ -213,3 +213,27 @@ def test_scratch_run_respects_ban_and_exam(student, db, app_main):
     db.get(User, 1).submit_banned_until = now + timedelta(hours=1)
     db.commit()
     assert student.post('/api/code-runs', data=data).status_code == 403
+
+
+def test_editor_history_is_scoped_to_owner_language_and_context(student, db, app_main):
+    from app.models import Contest, ContestProblem
+    from datetime import timedelta
+    now = app_main.now()
+    db.add(Contest(id=2, title="Round", description="", start_time=now-timedelta(minutes=1),
+                   end_time=now+timedelta(minutes=30)))
+    db.flush()
+    db.add(ContestProblem(contest_id=2, problem_id=1000))
+    for uid, lang, event, code in [(1, 'python', None, 'mine'), (2, 'python', None, 'peer'),
+                                   (1, 'cpp', None, 'cpp'), (1, 'python', 2, 'event')]:
+        db.add(Submission(user_id=uid, language=lang, problem_id=1000, visibility='private',
+                          contest_id=event, code=code, result='WA'))
+    db.commit()
+    url = '/api/editor/history?problem_id=1000&language=python'
+    response = student.get(url)
+    assert [r['code'] for r in response.json()] == ['mine']
+    assert 'no-store' in response.headers['cache-control']
+    assert [r['code'] for r in student.get(url+'&contest_id=2').json()] == ['event']
+    db.get(Contest, 2).is_exam_mode = True
+    db.commit()
+    assert student.get(url+'&contest_id=2').status_code == 403
+    assert 'id="save-draft"' not in student.get('/contests/2/problems/A').text

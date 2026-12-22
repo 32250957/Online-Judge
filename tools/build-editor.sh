@@ -15,6 +15,8 @@ import "codemirror/mode/clike/clike"
 import "codemirror/addon/edit/closebrackets"
 import "codemirror/addon/edit/matchbrackets"
 import "codemirror/addon/comment/comment"
+import "codemirror/addon/hint/show-hint"
+import "codemirror/addon/hint/show-hint.css"
 import "codemirror/addon/selection/active-line"
 window.CodeMirror = CodeMirror
 JS

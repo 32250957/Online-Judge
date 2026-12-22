@@ -1,6 +1,16 @@
 (() => {
     const script = document.currentScript;
     if (script.hasAttribute('data-preview')) return;
+    // Remove stale code when signing out or changing accounts on a shared device.
+    try {
+        for (const key of Object.keys(sessionStorage)) {
+            if (!key.startsWith('goj-code:')) continue;
+            const owned = key.startsWith('goj-code:' + script.dataset.account + ':');
+            let at;
+            try { at = JSON.parse(sessionStorage.getItem(key))?.at; } catch {}
+            if (!owned || !Number.isFinite(at) || Date.now() - at > 7200000) sessionStorage.removeItem(key);
+        }
+    } catch {}
     const root = document.documentElement;
     const $ = selector => document.querySelector(selector);
     const all = selector => Array.from(document.querySelectorAll(selector));
@@ -137,12 +147,12 @@
         const offset = Number(clock) - Date.now();
         function tick() {
             const now = Date.now() + offset;
-            if (ended === '1' || now > Number(end)) {
+            if (timer.dataset.ended === '1' || now > Number(timer.dataset.end)) {
                 timer.textContent = '대회 종료';
                 return;
             }
             const before = now < Number(start);
-            const seconds = Math.floor(((before ? start : end) - now) / 1000);
+            const seconds = Math.floor(((before ? start : timer.dataset.end) - now) / 1000);
             const days = Math.floor(seconds / 86400);
             const hours = Math.floor(seconds / 3600) % 24;
             const minutes = Math.floor(seconds / 60) % 60;
