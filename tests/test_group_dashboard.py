@@ -209,3 +209,40 @@ def test_student_cannot_open_class_review(classroom):
     login(classroom, 'student')
     assert classroom.get('/groups/1/classroom?submission=4').status_code == 403
     assert 'classroom?' not in classroom.get('/groups/1/practices/1').text
+
+
+def test_live_class_actions_gradebook_and_followup(classroom, db):
+    from app.models import Message
+    client = classroom
+    action = '/groups/1/practices/1/class-action'
+    token = login(client, 'student')
+    assert client.get('/groups/1/classroom/grades.csv').status_code == 403
+    assert client.post(action, data=dict(csrf_token=token, act='remind')).status_code == 403
+    assert client.post(action, data=dict(csrf_token=token, act='help')).status_code == 200
+    token = login(client, 'teacher')
+    assert '도움 요청 · Exercise 1' in client.get('/groups/1/classroom').text
+    assert client.post(action, data=dict(csrf_token=token, act='resolve', student=2)).status_code == 200
+    assert '도움 요청 · Exercise 1' not in client.get('/groups/1/classroom').text
+    grades = client.get('/groups/1/classroom/grades.csv')
+    assert 'private2,realname2,student,2,12' in grades.text and 'visitor' not in grades.text
+    for _ in range(2):
+        assert client.post('/groups/1/practices/2/class-action', data=dict(csrf_token=token, act='remind')).status_code == 200
+    assert db.query(Message).filter_by(message_type='reminder').count() == 0
+    db.add(GroupMember(group_id=1, user_id=4, role='member'))
+    db.commit()
+    for _ in range(2):
+        assert client.post('/groups/1/practices/2/class-action', data=dict(csrf_token=token, act='remind')).status_code == 200
+    assert db.query(Message).filter_by(message_type='reminder').one().user_id == 4
+    for _ in range(2):
+        assert client.post('/groups/1/practices/3/class-action', data=dict(csrf_token=token, act='remind')).status_code == 404
+    data = dict(csrf_token=token, student=2, submission_id=2, line=5, content='Check this')
+    feedback = '/groups/1/practices/1/feedback'
+    assert client.post(feedback, data=data).status_code == 400
+    assert client.post(feedback, data={**data,'line':1}).status_code == 200
+    msg = db.query(Message).filter_by(message_type='feedback').one()
+    assert '1행' in msg.title and not msg.is_read
+    msg.is_read = True
+    db.add(Submission(user_id=2, practice_id=1, problem_id=3, language='python', result='AC',
+                      code='pass', created_at=msg.created_at+timedelta(seconds=3)))
+    db.commit()
+    assert '읽음 · 재제출' in client.get('/groups/1/classroom').text

@@ -40,7 +40,7 @@ from app.models import (
 )
 from app.security import hash_password, password_hash_needs_upgrade, verify_password
 from app.models import CodeRun, SiteAppearance, SignupChallenge, StudyEntry
-from app import signup, authoring, trials, classroom
+from app import signup, authoring, trials, classroom, class_actions, event_ops
 from tools.oj_ops import latest_automatic
 from sqlalchemy.exc import IntegrityError
 from app.site_appearance import (
@@ -741,6 +741,7 @@ def is_allowed_during_school_exam(lock: dict, path: str, method: str) -> bool:
 
     allowed_exact = {
         f"/contests/{contest_id}/banner",
+        f"/contests/{contest_id}/live",
         "/api/worker-count",
         f"/groups/{group_id}",
         f"/contests/{contest_id}",
@@ -1818,11 +1819,30 @@ def start_code_run(request: Request, problem_id: int = Form(...), language: str 
     return JSONResponse({"run_id": run_id}, status_code=202, headers={"Cache-Control": "no-store"})
 
 
+@app.post("/admin/problems/{problem_id}/reference")
+def check_reference(problem_id: int, request: Request, language: str = Form(...),
+                    code: str = Form(...), db: Session = Depends(get_db)):
+    admin = require_admin(request, db)
+    db.query(User).filter_by(id=admin.id).with_for_update().one()
+    problem = db.get(Problem, problem_id)
+    if not problem:
+        raise HTTPException(404)
+    language = normalize_language(language)
+    validate_submission_payload(language, code)
+    if not code.strip() or "\x00" in code or not language_allowed_for_problem(problem, language):
+        raise HTTPException(400, "코드와 허용 언어를 확인하세요.")
+    run = trials.enqueue(db, admin.id, language, code, "", problem_effective_time_limit(problem, language),
+                         problem.memory_limit, reference=problem)
+    audit_log(db, request, admin, "reference_check", "problem", problem.id, language)
+    db.commit()
+    return JSONResponse({"run_id":run}, status_code=202, headers={"Cache-Control":"no-store"})
+
+
 @app.get("/api/code-runs/{run_id}")
 def code_run_status(run_id: str, request: Request, db: Session = Depends(get_db)):
     user = require_login(request, db)
     row = db.query(CodeRun).filter_by(user_id=user.id, run_id=run_id).filter(CodeRun.expires > utc_now()).first()
-    if not row:
+    if not row or (row.reference_problem_id is not None and not user.is_admin):
         return JSONResponse({}, 404, headers={"Cache-Control": "no-store"})
     return JSONResponse(dict(status=row.status, stdout=row.stdout, stderr=row.stderr,
                              runtime_ms=row.runtime_ms, memory_kb=row.memory_kb, truncated=row.truncated),
@@ -1842,6 +1862,8 @@ def submit(request: Request, problem_id: int = Form(...), language: str = Form(.
         if latest and (utc_now() - utc_naive(latest[0])).total_seconds() < SUBMIT_INTERVAL_SECONDS:
             raise HTTPException(status_code=429, detail="제출 간격이 너무 짧습니다. 잠시 후 다시 제출해 주세요.")
     problem, language, practice, contest = validate_target(db, user, problem_id, language, code, contest_id, practice_id)
+    if contest_id is not None:
+        event_ops.check_submission(db, contest_id, problem_id)
     if visibility not in {"private", "public", "accepted_only"}:
         visibility = "private"
     # 대회 제출은 타인이 볼 수 없도록 항상 비공개 처리
@@ -2456,6 +2478,9 @@ def admin_system_status(request: Request, db: Session = Depends(get_db)):
     })
 
 
+app.include_router(event_ops.router(get_db, require_login, get_current_user))
+
+
 @app.get("/ranking", response_class=HTMLResponse)
 @app.get("/contests", response_class=HTMLResponse)
 def contests(request: Request, db: Session = Depends(get_db)):
@@ -2590,10 +2615,12 @@ def render_contest(request, db, contest_id, *, managing):
         require_contest_manager(user, contest, db)
     manager = can_manage_contest(user, contest, db)
     group_contest = db.query(GroupContest).filter_by(contest_id=contest.id).first()
-    problem_list_visible = managing or can_view_contest_problem_list(user, contest)
+    preview = not managing and manager and request.query_params.get("preview") == "1"
+    viewer = None if preview else user
+    problem_list_visible = managing or can_view_contest_problem_list(viewer, contest)
     problem_editable = managing and not contest_is_closed(contest) and not (
         contest.is_exam_mode and contest_has_started(contest) and not user.is_admin)
-    ranking_visible = not managing and problem_list_visible and contest_ranking_visible_to(user, contest)
+    ranking_visible = not managing and problem_list_visible and contest_ranking_visible_to(viewer, contest)
     tabs = {"overview": "기본 설정", "problems": "문제 관리"} if managing else {"problems": "문제"}
     if problem_editable:
         tabs["add-problem"] = "문제 추가"
@@ -2620,7 +2647,7 @@ def render_contest(request, db, contest_id, *, managing):
         else:
             questions_query = questions_query.filter(ContestQuestion.is_public == True)
     questions = questions_query.order_by(ContestQuestion.id.desc()).all()
-    freeze_cutoff = scoreboard_freeze_cutoff_for_user(user, contest)
+    freeze_cutoff = scoreboard_freeze_cutoff_for_user(viewer, contest)
     rankings = build_contest_rankings(db, contest, freeze_cutoff=freeze_cutoff) if ranking_visible else []
     editorial_rows = db.query(ContestEditorial).filter(ContestEditorial.contest_id == contest.id).all()
     editorial_map = {row.problem_id: row for row in editorial_rows}
@@ -2635,10 +2662,14 @@ def render_contest(request, db, contest_id, *, managing):
     if tab not in tabs:
         tab = next(iter(tabs))
     need_catalog = tab == "add-problem" and problem_editable
+    operations = managing and tab == "operations"
 
     return templates.TemplateResponse("contest_manage.html" if managing else "contest_detail.html", {
         "tabs": tabs, "tab": tab, "managing": managing, "problem_editable": problem_editable,
-        "manager": manager, "can_manage_contest": managing,
+        "manager": manager, "can_manage_contest": managing, "preview": preview,
+        "preflight": event_ops.preflight(contest, stats) if operations else None,
+        "monitor": event_ops.monitoring(db, contest) if operations else None,
+        "workers": _active_worker_count(db) if operations else None,
         "banner_style": banner_style(contest) if contest.is_public or manager else "cubes",
         "request": request,
         "user": user,
@@ -2775,6 +2806,9 @@ def answer_question(question_id: int, request: Request, answer: str = Form(...),
     question.answer = answer
     question.is_public = is_public == "on"
     question.answered_at = now()
+    if question.user_id != user.id and answer.strip():
+        create_message(db, question.user_id, f"[질문 답변] {contest.title}"[:200],
+                       "대회의 질문 탭에서 답변을 확인해 주세요.", "contest_notice")
     db.commit()
     return RedirectResponse(url=f"/contests/{question.contest_id}/manage?tab=questions", status_code=303)
 
@@ -4454,7 +4488,8 @@ def class_history(request: Request, group_id: int, practice: int = 0, student: i
 
 @app.post("/groups/{group_id}/practices/{practice_id}/feedback")
 def practice_feedback(group_id: int, practice_id: int, request: Request, student: int = Form(...),
-                      submission_id: int = Form(0), content: str = Form(..., max_length=32000), db: Session = Depends(get_db)):
+                      submission_id: int = Form(0), line: int = Form(0, ge=0),
+                      content: str = Form(..., max_length=32000), db: Session = Depends(get_db)):
     user = require_login(request, db)
     group = db.get(Group, group_id)
     if not can_manage_school_group_members(user, group, db):
@@ -4473,7 +4508,12 @@ def practice_feedback(group_id: int, practice_id: int, request: Request, student
             Submission.practice_id == practice.id).first()
         if not attempt:
             raise HTTPException(404)
-        title = f"[과제 피드백] 제출 #{attempt.id} · {attempt.problem_id}번 · {practice.title} · {user.username}"
+        if line and (not user.is_admin and (attempt.problem.force_private_submission or attempt.problem.is_contest_only)):
+            raise HTTPException(403)
+        if line and line > len(attempt.code.splitlines()):
+            raise HTTPException(400, "제출 코드의 줄 번호를 확인하세요.")
+        where = f" · {line}행" if line else ""
+        title = f"[과제 피드백] 제출 #{attempt.id}{where} · {attempt.problem_id}번 · {practice.title} · {user.username}"
     create_message(db, student, title[:200], content, "feedback", related_group_id=group.id,
                    related_submission_id=submission_id or None)
     audit_log(db, request, user, "practice_feedback", "practice", practice.id, f"수신 회원 번호 {student}")
@@ -4506,6 +4546,7 @@ def group_practice_detail(group_id: int, practice_id: int, request: Request, db:
         "items": items,
         "board": board,
         "can_feedback": can_manage_school_group_members(user, group, db),
+        "membership": get_group_membership(db, user, group),
         "progress_rows": progress_rows,
         "can_manage": can_manage,
         "practice_is_closed": group_practice_is_closed,
@@ -4762,9 +4803,12 @@ def messages_page(request: Request, view: str = "", page: int = Query(1, ge=1, l
     user = require_login(request, db)
     inbox = db.query(Message).filter_by(user_id=user.id)
     pending = inbox.filter_by(message_type="group_invite", action_status="pending")
-    if view not in {"unread", "pending"}:
+    filters = {"unread": inbox.filter_by(is_read=False), "pending": pending,
+               "class": inbox.filter(Message.message_type.in_(["feedback", "code_view", "reminder", "group_notice"])),
+               "events": inbox.filter_by(message_type="contest_notice")}
+    if view not in filters:
         view = ""
-    query = {"unread": inbox.filter_by(is_read=False), "pending": pending}.get(view, inbox)
+    query = filters.get(view, inbox)
     size = 25
     pages = max(1, (query.count() + size - 1) // size)
     page = min(page, pages)
@@ -6002,6 +6046,9 @@ def csv_response(filename: str, rows: list[list]) -> StreamingResponse:
     writer.writerows(rows)
     data = buffer.getvalue().encode("utf-8-sig")
     return StreamingResponse(io.BytesIO(data), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename={filename}"})
+
+
+app.include_router(class_actions.router(get_db, require_login, csv_response))
 
 
 @app.get("/admin/export/submissions.csv")

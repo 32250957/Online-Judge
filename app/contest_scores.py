@@ -126,6 +126,7 @@ def build_contest_rankings(db: Session, contest: Contest, freeze_cutoff: datetim
         submissions_query = submissions_query.filter(Submission.created_at < local_to_utc(freeze_cutoff))
     submissions = submissions_query.order_by(Submission.created_at.asc(), Submission.id.asc()).all()
     by_user: dict[int, dict] = {}
+    first_solved = set()
     for submission in submissions:
         if submission.user_id is None or submission.problem_id not in link_by_problem_id:
             continue
@@ -139,6 +140,7 @@ def build_contest_rankings(db: Session, contest: Contest, freeze_cutoff: datetim
             "last_ac_time": 0,
             "total_score": 0,
             "best_ac": {},
+            "first": [],
         })
         if submission.problem_id in row["solved_problems"]:
             continue
@@ -146,6 +148,9 @@ def build_contest_rankings(db: Session, contest: Contest, freeze_cutoff: datetim
             ac_time = contest_elapsed_minutes(contest, submission.created_at)
             wrong = row["wrong_before_ac"].get(submission.problem_id, 0)
             link = link_by_problem_id[submission.problem_id]
+            if submission.problem_id not in first_solved:
+                row["first"].append(submission.problem_id)
+                first_solved.add(submission.problem_id)
             row["solved_problems"].add(submission.problem_id)
             row["penalty"] += ac_time + wrong * 20
             row["last_ac_time"] = max(row["last_ac_time"], ac_time)
@@ -187,6 +192,7 @@ def build_contest_rankings(db: Session, contest: Contest, freeze_cutoff: datetim
     for row in rankings:
         cache_rows.append({
             "rank": row["rank"],
+            "first": row["first"],
             "user_id": row["user_id"],
             "solved_problem_ids": sorted(row["solved_problems"]),
             "wrong_count": row["wrong_count"],

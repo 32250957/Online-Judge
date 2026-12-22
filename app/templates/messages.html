@@ -2,7 +2,7 @@
 {% from "partials/goj.html" import icon %}
 {% block content %}
 {% set kinds = {
-    'feedback': ('book', '과제 피드백'), 'group_invite': ('group', '그룹 초대'), 'group_notice': ('group', '그룹 공지'),
+    'reminder': ('book', '과제 알림'), 'feedback': ('book', '과제 피드백'), 'group_invite': ('group', '그룹 초대'), 'group_notice': ('group', '그룹 공지'),
     'contest_notice': ('contest', '대회 공지'), 'code_view': ('problems', '코드 열람'),
     'rejudge_notice': ('status', '재채점'), 'site_notice': ('bell', '전체 공지')
 } %}
@@ -16,9 +16,9 @@
     </div>
     <div class="card">
         <nav class="choice-tabs" aria-label="메시지 필터">
-            {% for key, label, count in [('', '전체', 0), ('unread', '안 읽음', unread_messages), ('pending', '초대 대기', pending)] %}
+            {% for key, label, count in [('', '전체', 0), ('unread', '안 읽음', unread_messages), ('pending', '초대 대기', pending), ('class','수업·피드백',0), ('events','대회',0)] %}
             <a href="/messages{% if key %}?view={{ key }}{% endif %}" {% if key == view %}aria-current="page"{% endif %}>
-                {{ label }}{% if key %}<b {% if key == 'unread' %}data-mail-total{% endif %}>{{ count }}</b>{% endif %}
+                {{ label }}{% if key in ['unread','pending'] %}<b {% if key == 'unread' %}data-mail-total{% endif %}>{{ count }}</b>{% endif %}
             </a>
             {% endfor %}
         </nav>

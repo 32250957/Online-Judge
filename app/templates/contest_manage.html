@@ -3,6 +3,7 @@
 <div class="rounds controls">
     <div class="round-top">
         <a href="/contests/{{ contest.id }}">← 대회 화면</a>
+        <a class="more" href="/contests/{{ contest.id }}?preview=1">참가자 시점 보기 →</a>
         {% if group_contest and group_contest.group_id %}<a href="/groups/{{ group_contest.group_id }}/admin?tab=contests">그룹 관리 →</a>{% endif %}
     </div>
     <div class="round-meta"><span class="pill">{{ phase_info.status }}</span> {{ '그룹 대회' if group_contest else '일반 대회' }} · {{ '공개' if contest.is_public else '비공개' }} · {{ stats|length }}문제</div>
@@ -54,6 +55,7 @@
         </section>
     </div>
     {% elif tab == 'operations' %}
+    {% include 'partials/event_monitor.html' %}
     <div class="round-grid">
         <section class="card">
             <h2>결과 및 자료</h2>

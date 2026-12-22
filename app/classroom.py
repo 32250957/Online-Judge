@@ -1,6 +1,6 @@
 """Assignment-only teaching views. Never infer assignment membership from dates."""
 from sqlalchemy import and_, case, func
-from sqlalchemy.orm import joinedload, defer
+from sqlalchemy.orm import joinedload, defer, aliased
 
 from app.models import GroupMember, GroupPractice, GroupPracticeProblem, Message, Problem, Submission, User
 
@@ -62,5 +62,26 @@ def dashboard(db, group_id, practice, student, problem, verdict, page):
             .options(defer(Submission.code), defer(Submission.detail), joinedload(Submission.user),
                      joinedload(Submission.practice), joinedload(Submission.problem))
             .order_by(Submission.id.desc()).offset(25 * (page - 1)).limit(26).all())
+    # Match the most recent message to a later attempt on the same assignment and task.
+    later = aliased(Submission)
+    retry = db.query(later.id).filter(
+        later.user_id == Submission.user_id, later.problem_id == Submission.problem_id,
+        later.practice_id == Submission.practice_id, later.contest_id.is_(None),
+        later.id > Submission.id, later.created_at >= Message.created_at
+    ).correlate(Submission, Message).exists()
+    feedback = {}
+    submitted = [s.id for s, reviewed in rows[:25] if reviewed]
+    if submitted:
+        history = (db.query(Submission.id, Message.is_read, retry)
+                   .join(Message, Message.related_submission_id == Submission.id)
+                   .filter(Submission.id.in_(submitted), Message.user_id == Submission.user_id,
+                           Message.related_group_id == group_id, Message.message_type == "feedback")
+                   .order_by(Message.id))
+        feedback = {sid: (seen, resubmitted) for sid, seen, resubmitted in history}
+    requests = db.query(GroupMember.user_id, GroupPractice).join(
+        GroupPractice, GroupPractice.id == GroupMember.help_practice_id
+    ).filter(GroupMember.group_id == group_id, GroupPractice.group_id == group_id)
+    help_needed = {uid: task for uid, task in requests if not practice or task.id == practice}
     return dict(members=members, practices=practices, problems=problems, total=total, stats=stats,
+                feedback=feedback, help_needed=help_needed,
                 rows=rows[:25], has_next=len(rows) > 25)

@@ -176,6 +176,19 @@
         </form>
     </div>
 </section>
+{% if user.is_admin %}
+<section id="reference" data-panel="problem" data-label="모범 답안 검증" class="box work-form">
+    <h3>모범 답안 검증</h3>
+    <p class="hint">저장된 제한과 테스트케이스를 사용해 채점 서버에서 실행합니다. 첫 실패에서 멈추며 제출 기록과 통계에 포함되지 않습니다.</p>
+    <form action="/admin/problems/{{ problem.id }}/reference" id="reference-form" method="post">
+        <label>허용 언어<select name="language">{% for lang in language_options_for_problem(problem) %}<option value="{{ lang.value }}">{{ lang.label }}</option>{% endfor %}</select></label>
+        <label>소스 코드<textarea name="code" spellcheck="false" maxlength="65536" required rows="12"></textarea></label>
+        <button type="submit">검증 실행</button>
+        <p role="status" id="reference-result"></p>
+    </form>
+    <script defer src="/static/reference.js"></script>
+</section>
+{% endif %}
 <section id="rejudge" data-panel="problem" data-label="재채점" class="box work-form danger-zone">
 <h3>재채점</h3>
 <p class="hint">문제 설명, 시간 제한, 메모리 제한, 테스트케이스를 수정한 뒤 이 문제의 기존 제출 결과를 다시 계산할 수 있습니다.</p>

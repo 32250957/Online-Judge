@@ -206,3 +206,28 @@ def test_custom_result_requires_fresh_lease(api, db):
     assert api.post('/v1/run-result', json=body).status_code == 409
     assert api.post('/v1/heartbeat', json={'worker':'w'}).is_success
     assert not db.query(CodeRun).count()
+
+
+def test_reference_uses_real_cases_and_is_not_a_submission(api, db):
+    from app import trials
+    from app.models import CodeRun
+    task = claim(api)
+    assert api.post('/v1/result', json=result(task)).is_success
+    admin = User(username='tester', password_hash='unused', is_admin=True)
+    db.add(admin)
+    db.flush()
+    problem = db.query(Problem).one()
+    run_id = trials.enqueue(db, admin.id, 'python', 'print(input())', '', 7, 512, reference=problem)
+    db.commit()
+    task = api.post('/v1/claim', json={'worker':'w','kinds':['judge']}, headers={'X-OJ-Code-Run':'1'}).json()
+    assert task['job_id'] < 0 and task['cases'] == [['abc\n', 'abc\n'], ['def\n', 'def\n']]
+    identity = dict(worker='w', job_id=task['job_id'], lease=task['lease'])
+    assert api.post('/v1/heartbeat', json=identity).is_success
+    data = dict(result(task), result='WA', detail='2번 테스트에서 오답입니다. hidden expected')
+    assert api.post('/v1/result', json=dict(data, worker='other')).status_code == 409
+    assert api.post('/v1/result', json=data).is_success
+    assert api.post('/v1/result', json=data).status_code == 409
+    db.expire_all()
+    check = db.query(CodeRun).filter_by(run_id=run_id).one()
+    assert check.status == 'WA' and check.stderr == '2번 테스트' and check.code == ''
+    assert db.query(Submission).count() == db.query(JudgeJob).count() == 1

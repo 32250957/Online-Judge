@@ -8,6 +8,7 @@
     <div class="g-line">
         <div><a class="more" href="{{ root }}/admin?tab=practice">← {{ group.name }} 관리</a>
             <h1>학생별 제출 기록</h1></div>
+        <a class="btn" href="{{ root }}/classroom/grades.csv">분반 누적 해결 수 CSV</a>
         {% if practice %}<a class="btn" href="{{ root }}/practices/{{ practice }}">과제 보드</a>{% endif %}
     </div>
     <section class="card">
@@ -33,7 +34,9 @@
         </form>
         <p class="g-meta">이 분반 과제로 제출한 기록만 표시해요. 개인 연습과 대회 제출은 포함하지 않아요.</p>
     </section>
-    <section class="card">
+    <script defer src="/static/classroom.js"></script>
+    {% if not selected %}<button type="button" class="btn" id="class-live" aria-pressed="false">실시간 수업 시작</button><small id="class-sync" role="status"></small>{% endif %}
+    <section class="card" id="roster">
         <div class="g-line"><h2>학습 현황</h2>{% if student %}<a class="more" href="{{ url(0) }}">전체 회원 보기</a>{% endif %}</div>
         <p class="g-meta">같은 과제의 한 문제에서 두 번 이상 오답이나 오류가 나고 아직 해결하지 못하면 ‘도움 필요’로 표시해요.</p>
         <div class="g-scroll roster-window"><table>
@@ -42,7 +45,13 @@
             {% for u in members if not student or student == u.id %}
                 {% set s = stats[u.id] %}
                 <tr><td>{{ u.username }} {{ u.full_name or '' }}</td><td>{{ s.solved }} / {{ total }}</td><td>{{ s.count }}회</td>
-                    <td>{% if not total %}과제 없음{% elif s.stuck %}<span class="pill violet">도움 필요 · {{ s.stuck }}문제</span>{% elif not s.count %}미제출{% elif s.solved == total %}<span class="pill AC">완료</span>{% else %}진행 중{% endif %}</td>
+                    <td>{% if u.id in help_needed %}{% set task = help_needed[u.id] %}
+                    <form action="{{ root }}/practices/{{ task.id }}/class-action" method="post">
+                        {{ csrf_input(request) }}
+                        <input type="hidden" name="student" value="{{ u.id }}">
+                        <strong>도움 요청 · {{ task.title }}</strong> <button name="act" value="resolve">처리 완료</button>
+                    </form>{% endif %}
+                    {% if not total %}과제 없음{% elif s.stuck %}<span class="pill violet">도움 필요 · {{ s.stuck }}문제</span>{% elif not s.count %}미제출{% elif s.solved == total %}<span class="pill AC">완료</span>{% else %}진행 중{% endif %}</td>
                     <td>{{ s.last|kst_time if s.last else '—' }}</td>
                     <td><a class="more" href="{{ url(u.id) }}">제출 보기 →</a></td></tr>
             {% else %}<tr><td colspan="6">표시할 회원이 없습니다.</td></tr>{% endfor %}
@@ -61,7 +70,8 @@
                     <td><small>{{ s.practice.title }}</small><br>{{ s.problem_id }} · {{ s.problem.title }}</td>
                     <td>{{ language_label(s.language) }}</td><td><span class="pill {{ s.result }}">{{ result_label(s.result) }}</span></td>
                     <td>{{ s.created_at|kst_time }}</td>
-                    <td><a class="btn g-small" href="{{ url(student,page,s.id) }}">{{ '전달 완료' if reviewed else '확인하기' }} →</a></td></tr>
+                    <td><a class="btn g-small" href="{{ url(student,page,s.id) }}">{{ '전달 완료' if reviewed else '확인하기' }} →</a>
+                        {% if s.id in feedback %}<small>{{ '읽음' if feedback[s.id][0] else '안 읽음' }}{% if feedback[s.id][1] %} · 재제출{% endif %}</small>{% endif %}</td></tr>
             {% else %}<tr><td colspan="7" class="g-empty">조건에 맞는 제출이 없습니다.</td></tr>{% endfor %}
             </tbody>
         </table></div>
@@ -81,6 +91,10 @@
         <form action="{{ root }}/practices/{{ selected.practice_id }}/feedback" method="post">
             <input type="hidden" name="submission_id" value="{{ selected.id }}">
             <input type="hidden" name="student" value="{{ selected.user_id }}">
+            {% if snippet %}
+            <label for="feedback-line">피드백 줄 번호 · 코드를 클릭하거나 직접 입력하세요. 0은 코드 전체입니다.</label>
+            <input id="feedback-line" name="line" type="number" min="0" max="{{ selected.code.splitlines()|length }}" value="0">
+            {% endif %}
             <label for="feedback-body">{{ selected.user.username }}님에게만 보낼 피드백</label>
             <textarea data-write id="feedback-body" name="content" maxlength="32000" required placeholder="잘한 점과 다시 살펴볼 줄, 다음에 시도할 방법을 알려 주세요."></textarea>
             <button class="btn primary">제출과 함께 피드백 보내기</button>

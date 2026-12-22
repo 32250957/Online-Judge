@@ -10,6 +10,20 @@
         <div class="g-space">
             <div>
                 <h1>{{ practice.title }}</h1>
+                {% if school and practice_is_open(practice) %}
+                {% if can_feedback or (membership and membership.role == 'member') %}
+                <form method="post" action="/groups/{{ group.id }}/practices/{{ practice.id }}/class-action">
+                    {% if can_feedback %}
+                    <button name="act" value="remind" onclick="return confirm('과제에 한 번도 제출하지 않은 학생에게 알림을 보낼까요?')">미제출 학생에게 알림</button>
+                    <small>학생별 24시간에 한 번 · 이 과제에서 직접 제출한 기록 기준</small>
+                    {% if request.query_params.get('reminded') %}<p role="status">{{ request.query_params.get('reminded')|int }}명에게 알림을 보냈어요.</p>{% endif %}
+                    {% elif membership.help_practice_id == practice.id %}
+                    <button name="act" value="cancel">도움 요청 취소</button> 선생님 화면에 요청이 표시됩니다.
+                    {% else %}<button name="act" value="help">선생님께 도움 요청</button>
+                    <small>이 분반에서 가장 최근에 요청한 과제 하나가 선생님 화면에 표시됩니다.</small>{% endif %}
+                </form>
+                {% endif %}
+                {% endif %}
                 {% for row in board if user and row.user.id == user.id and items %}
                 <div class="row post"><strong>내 진행도</strong><span>{{ row.solved_count }} / {{ items|length }}문제</span></div>
                 <div class="meter"><span style="width:{{ (100 * row.solved_count / (items|length))|round }}%"></span></div>

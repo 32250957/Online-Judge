@@ -4,7 +4,7 @@
     const words = {
         python: 'False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield match case abs all any bool chr dict divmod enumerate filter float format input int len list map max min next open ord pow print range reversed round set sorted str sum tuple zip isinstance type',
         c: common + ' auto enum extern goto inline register restrict signed struct typedef union unsigned volatile size_t NULL stdin stdout stderr printf scanf fprintf fgets puts getchar putchar malloc calloc free realloc atoi qsort memset memcpy strlen strcmp strcpy strcat sprintf sqrt pow abs',
-        cpp: common + ' auto bool catch class constexpr delete enum explicit false friend inline namespace new nullptr operator override private protected public reference signed struct template this throw true try typedef typename unsigned using virtual std string vector pair map set unordered_set unordered_map priority_queue queue stack deque array cin cout endl sort max min lower_bound upper_bound reverse swap make_pair push_back emplace_back',
+        cpp: common + ' auto bool catch class constexpr delete enum explicit false friend inline namespace new nullptr operator override private protected public signed struct template this throw true try typedef typename unsigned using virtual std string vector pair map set unordered_set unordered_map priority_queue queue stack deque array cin cout endl sort max min lower_bound upper_bound reverse swap make_pair push_back emplace_back',
         java: 'abstract boolean break byte case catch char class continue default do double else enum extends false final finally float for if implements import instanceof int interface long new null package private protected public return short static super switch this throw throws true try void while String StringBuilder System Scanner BufferedReader InputStreamReader IOException Integer Long Double Math Arrays Collections ArrayList HashMap HashSet PriorityQueue Queue ArrayDeque List Map Set'
     };
     const receivers = {
@@ -30,13 +30,14 @@
             const identifiers = source.match(/[a-zA-Z_]\w*/g) || [];
             candidates = [...words[lang].split(' '), ...identifiers.reverse()];
         }
-        return [...new Set(candidates)].filter(w => w && w !== prefix && w.startsWith(prefix)).slice(0,32);
+        return [...new Set(candidates)].filter(w => w && w.length <= 128 && w !== prefix && w.startsWith(prefix)).slice(0,32);
     }
     function attach(cm, lang, enabled) {
         function hint(editor, manual) {
             const pos = editor.getCursor(), token = editor.getTokenAt(pos);
             if (!enabled.checked || editor.somethingSelected() || /comment|string/.test(token.type)) return;
-            const line = editor.getLine(pos.line), before = line.slice(0, pos.ch);
+            const line = editor.getLine(pos.line), before = line.slice(Math.max(0, pos.ch-192), pos.ch);
+            if (/^\w{192}$/.test(before)) return;
             const prefix = before.match(/[a-zA-Z_]\w*$/)?.[0] || '';
             const rest = line.slice(pos.ch).match(/^\w*/)[0].length;
             const nearby = editor.getRange({line:Math.max(0,pos.line-150),ch:0},pos);

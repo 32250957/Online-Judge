@@ -18,6 +18,7 @@
 <div class="split problem-layout">
 <div id="statement" class="statement">
 {% if contest %}
+{% include "partials/live_notice.html" %}
 <div class="info-box">
     <b>대회:</b> <a href="/contests/{{ contest.id }}">{{ contest.title }}</a><br>
     <b>대회 기간</b> {{ contest_period(contest) }}<br>

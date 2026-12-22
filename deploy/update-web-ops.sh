@@ -52,15 +52,15 @@ rollback() {
 trap rollback ERR
 web_files=(
     app/static/{codemirror.js,codemirror.css,completion.js,workspace.js,ide.js,ide.css}
-    app/static/{authoring.js,authoring.css,style.css,community.css,groups.css,groups.js,interactive-theme.js,goj.css,goj-admin.css,admin-workspace.js,goj.js,goj.svg,winter.svg}
-    app/templates/partials/{question_fields,agreements,round_hero,round_nav,round_discussion,cubes,goj,password,banner_fields,admin_nav}.html
+    app/static/{reference.js,classroom.js,event-live.js,authoring.js,authoring.css,style.css,community.css,groups.css,groups.js,interactive-theme.js,goj.css,goj-admin.css,admin-workspace.js,goj.js,goj.svg,winter.svg}
+    app/templates/partials/{live_notice,event_monitor,question_fields,agreements,round_hero,round_nav,round_discussion,cubes,goj,password,banner_fields,admin_nav}.html
     app/templates/{contest_detail,contest_manage,contests,score_table,group_detail,group_admin,group_content,group_practice_detail,groups,group_form,user_profile}.html
     app/templates/{base,messages,home,index,problem,submission,submissions}.html
     app/templates/{login,policy,guardians,register,change_password,admin_users,board_list}.html
     app/templates/{admin_algorithm_tags,admin_backups,admin_diagnostics,admin_profile_assets,admin_ratings,admin_security,problem_form}.html
     app/templates/{admin,admin_problems,admin_audit_logs,contest_form}.html
     app/templates/{classroom,study,account,board_post,group_board_post,admin_notifications}.html
-    app/{visitors,accounts,profiles,calendar_kst,problem_data,contest_scores,contests,permissions,practice_board,notifications,grading}.py
+    app/{class_actions,event_ops,visitors,accounts,profiles,calendar_kst,problem_data,contest_scores,contests,permissions,practice_board,notifications,grading}.py
     app/{authoring,classroom,judge_api,trials,main,models,schema,signup}.py tools/oj_ops.py
 )
 for f in "${web_files[@]}"; do
@@ -75,7 +75,7 @@ systemctl restart oj-web
 curl -fsS --max-time 10 --retry 10 --retry-connrefused --retry-delay 2 http://127.0.0.1:8000/login >/dev/null
 curl -fsS --max-time 10 http://127.0.0.1:8000/ -o "$saved/home-check.html"
 grep -q '/static/goj.css' "$saved/home-check.html"
-for asset in codemirror.js codemirror.css ide.js ide.css authoring.js authoring.css community.css groups.css groups.js goj.css goj-admin.css admin-workspace.js goj.js goj.svg winter.svg; do
+for asset in completion.js workspace.js classroom.js event-live.js reference.js codemirror.js codemirror.css ide.js ide.css authoring.js authoring.css community.css groups.css groups.js goj.css goj-admin.css admin-workspace.js goj.js goj.svg winter.svg; do
     curl -fsS --max-time 10 "http://127.0.0.1:8000/static/$asset" >/dev/null
 done
 # The web process creates new tables before the private API starts using them.

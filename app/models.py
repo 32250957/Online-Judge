@@ -150,6 +150,8 @@ class Contest(Base):
     end_time = Column(DateTime(timezone=False), nullable=False)
     is_public = Column(Boolean, nullable=False, default=True)
     is_ended = Column(Boolean, nullable=False, default=False)
+    submission_paused = Column(Boolean, nullable=False, default=False, server_default="false")
+    announcement = Column(Text, nullable=False, default="", server_default="")
     banner_key = Column(String(64), nullable=True)
     is_exam_mode = Column(Boolean, nullable=False, default=False)
     hide_ranking = Column(Boolean, nullable=False, default=False)
@@ -180,6 +182,7 @@ class ContestProblem(Base):
     problem_id = Column(Integer, ForeignKey("problems.id"), primary_key=True)
     label = Column(String(10), nullable=False, default="A")
     order_index = Column(Integer, nullable=False, default=0)
+    submission_paused = Column(Boolean, nullable=False, default=False, server_default="false")
     exclude_from_ranking = Column(Boolean, nullable=False, default=False)
     score = Column(Integer, nullable=False, default=100)
 
@@ -272,6 +275,7 @@ class GroupMember(Base):
     group_id = Column(Integer, ForeignKey("groups.id"), primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), primary_key=True)
     role = Column(String(30), nullable=False, default="member")
+    help_practice_id = Column(Integer, ForeignKey("group_practices.id", ondelete="SET NULL"), nullable=True)
     joined_at = Column(DateTime(timezone=False), server_default=func.now())
 
     group = relationship("Group", back_populates="members")
@@ -490,6 +494,7 @@ class CodeRun(Base):
 
     user_id = Column(Integer, ForeignKey("users.id"), primary_key=True, autoincrement=False)
     run_id = Column(String(32), unique=True, nullable=False)
+    reference_problem_id = Column(Integer, nullable=True)
     status = Column(String(12), nullable=False)
     created_at = Column(DateTime, nullable=False)
     expires = Column(DateTime, nullable=False, index=True)
