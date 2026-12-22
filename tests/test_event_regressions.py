@@ -81,6 +81,8 @@ def test_result_visibility_all_paths(db, app_main, monkeypatch, restriction):
     problem = make_problem(db, is_public=restriction != "private_problem")
     contest = None if restriction == "private_problem" else make_contest(db)
     monkeypatch.setattr(app_main, "now", lambda: datetime(2026, 11, 11, 11, 45))
+    from app import calendar_kst
+    monkeypatch.setattr(calendar_kst, "now", app_main.now)
     if contest:
         contest.is_public = restriction != "private"
         contest.hide_ranking = restriction == "hidden"
@@ -238,6 +240,8 @@ def test_public_and_group_member_can_view_results(db, app_main, monkeypatch):
     owner, member = make_user(db, "owner"), make_user(db, "member")
     problem, contest = make_problem(db), make_contest(db)
     monkeypatch.setattr(app_main, "now", lambda: datetime(2026, 11, 11, 10))
+    from app import calendar_kst
+    monkeypatch.setattr(calendar_kst, "now", app_main.now)
     submission = add_submission(db, owner, problem, contest)
     assert app_main.visible_submissions_query(db, None).count() == 1
     group = Group(name="class", owner_id=owner.id)
