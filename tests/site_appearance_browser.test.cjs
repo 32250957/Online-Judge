@@ -129,3 +129,26 @@ test('live worker counts distinguish active, offline, and polling failure', asyn
     assert.equal(label.textContent, '채점 워커 1개 활성');
     assert.equal(offline,false);
 });
+
+test('editor completion follows the active language and receiver', () => {
+    const {choices}=require('../app/static/completion.js');
+    for (const [lang,before,expected] of [
+        ['python','pri','print'],['c','prin','printf'],['cpp','std::vec','vector'],
+        ['java','System.out.pri','println'],['python','sys.stdin.re','readline'],
+        ['cpp','#inc','include'],['python','tot','total_cost']
+    ]) assert.ok(choices(lang,before,'total_cost = 0',false).includes(expected));
+    assert.deepEqual(choices('python','prin','',false),['print']);
+    assert.deepEqual(choices('java','p','',false),[]);
+    assert.ok(choices('java','p','',true).includes('public'));
+    assert.deepEqual(choices('java','System.out.','',false),['print','println','printf','flush']);
+});
+
+test('line comparison preserves input and handles large changes',()=>{
+    const {lineChanges}=require('../app/static/workspace.js');
+    for (const [old,current] of [['a\nb\nc','a\nnew\nb\nc'],['<b>',''],['','\n'],
+        ['a\n'.repeat(1500),'b\n'.repeat(2000)]]) {
+        const rows=lineChanges(old,current);
+        assert.equal(rows.filter(([mark])=>mark!=='+').map(row=>row[1]).join('\n'),old);
+        assert.equal(rows.filter(([mark])=>mark!=='-').map(row=>row[1]).join('\n'),current);
+    }
+});

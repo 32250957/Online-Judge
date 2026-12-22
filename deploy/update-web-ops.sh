@@ -51,7 +51,7 @@ rollback() {
 }
 trap rollback ERR
 web_files=(
-    app/static/{codemirror.js,codemirror.css,ide.js,ide.css}
+    app/static/{codemirror.js,codemirror.css,completion.js,workspace.js,ide.js,ide.css}
     app/static/{authoring.js,authoring.css,style.css,community.css,groups.css,groups.js,interactive-theme.js,goj.css,goj-admin.css,admin-workspace.js,goj.js,goj.svg,winter.svg}
     app/templates/partials/{question_fields,agreements,round_hero,round_nav,round_discussion,cubes,goj,password,banner_fields,admin_nav}.html
     app/templates/{contest_detail,contest_manage,contests,score_table,group_detail,group_admin,group_content,group_practice_detail,groups,group_form,user_profile}.html

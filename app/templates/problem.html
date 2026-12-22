@@ -14,6 +14,7 @@
     {% if user %}<a href="/my-submissions?problem_id={{ problem.id }}">내 제출</a>{% endif %}
     {% endif %}
 </div>
+<div id="workbench">
 <div class="split problem-layout">
 <div id="statement" class="statement">
 {% if contest %}
@@ -102,6 +103,7 @@
     </section>
 </div>
 </div>
+<input hidden type="range" id="pane-size" min="30" max="60" value="44" aria-label="문제 영역 너비">
 <section id="submit" class="box">
     <h3>제출</h3>
     {% if user %}
@@ -114,11 +116,13 @@
         {% elif practice and ((practice.start_time and now < practice.start_time) or (practice.end_time and now > practice.end_time)) %}
             <div class="error-box">현재 제출할 수 없는 연습 상태입니다.</div>
         {% else %}
-            <link rel="stylesheet" href="/static/codemirror.css">
-            <link rel="stylesheet" href="/static/ide.css">
-            <script defer src="/static/codemirror.js"></script>
-            <script defer src="/static/ide.js"></script>
-            <form action="/submit" method="post" id="code-form">
+            <link rel="stylesheet" href="/static/codemirror.css?v=2">
+            <link rel="stylesheet" href="/static/ide.css?v=2">
+            <script defer src="/static/codemirror.js?v=2"></script>
+            <script defer src="/static/completion.js?v=1"></script>
+            <script defer src="/static/workspace.js?v=1"></script>
+            <script defer src="/static/ide.js?v=2"></script>
+            <form action="/submit" method="post" id="code-form" data-owner="{{ user.id }}" data-exam="{{ 1 if contest and contest.is_exam_mode else 0 }}">
                 <input type="hidden" name="problem_id" value="{{ problem.id }}">
                 {% if contest %}<input type="hidden" name="contest_id" value="{{ contest.id }}">{% endif %}
                 {% if practice %}<input type="hidden" name="practice_id" value="{{ practice.id }}">{% endif %}
@@ -146,13 +150,30 @@
                 <input type="hidden" name="visibility" value="private">
                 <p class="hint">대회 제출 코드는 제출자 본인과 관리자만 볼 수 있습니다.</p>
                 {% endif %}
+                <div id="editor-tools" hidden>
+                    <button type="button" id="pane-toggle" aria-pressed="false">분할 보기</button>
+                    <label><input type="checkbox" id="complete" checked> 자동완성</label>
+                    <label>글자 <select id="font-size">{% for n in [13,15,17,19,22] %}<option value="{{ n }}" {% if n==15 %}selected{% endif %}>{{ n }}px</option>{% endfor %}</select></label>
+                    <label>들여쓰기 <select id="indent-size"><option>2</option><option selected>4</option><option>8</option></select></label>
+                    {% if not (contest and contest.is_exam_mode) %}
+                    <label><input type="checkbox" id="save-draft"> 이 탭에 임시 저장</label>
+                    <span class="hint" role="status" id="draft-status"></span>
+                    <button type="button" id="history">내 제출 보기</button>
+                    {% endif %}
+                </div>
+                <div id="history-view" class="box" hidden>
+                    <div class="ide-line"><select id="previous" aria-label="이전 제출"></select>
+                        <button type="button" id="load-previous">편집기에 복사</button>
+                        <button type="button" id="undo-load" hidden>가져오기 취소</button></div>
+                    <p id="diff-label" role="status"></p><pre id="code-diff"></pre>
+                </div>
                 <div class="ide-frame">
                     <div class="ide-line"><label for="source" id="file-label">소스 코드</label>
                         <button type="button" id="starter" hidden>기본 코드 넣기</button>
                     </div>
                     <textarea id="source" name="code" required spellcheck="false" autocomplete="off" rows="15"></textarea>
                     <div class="ide-line" id="code-info" hidden>
-                        <small>Tab 들여쓰기 · Ctrl + / 주석 · Esc 후 Tab으로 이동</small>
+                        <small>Ctrl + Space 자동완성 · Ctrl + / 주석 · Esc 후 Tab 이동</small>
                         <small id="cursor"></small>
                     </div>
                 </div>
@@ -172,8 +193,10 @@
                             <div id="expected" hidden><small>예제 출력</small><pre></pre></div>
                         </div>
                     </div>
+                    <div id="batch-list" hidden></div>
                     <div class="ide-line"><small id="metrics">연습 실행은 제출 기록과 점수에 포함되지 않습니다.</small>
-                        <button type="button" class="btn" id="run">▷ 코드 실행</button>
+                        <button type="button" class="btn" id="run-all" hidden>모든 예제 실행</button>
+                        <button type="button" class="btn" id="run">▷ 코드 실행 · Ctrl + Enter</button>
                     </div>
                 </section>
                 {% endif %}
@@ -185,4 +208,5 @@
         <p>제출하려면 <a href="/login">로그인</a>해야 합니다.</p>
     {% endif %}
 </section>
+</div>
 {% endblock %}

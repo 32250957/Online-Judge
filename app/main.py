@@ -1787,6 +1787,22 @@ def validate_target(db, user, problem_id, language, code, contest_id, practice_i
     return problem, language, practice, contest
 
 
+@app.get("/api/editor/history")
+def editor_history(request: Request, problem_id: int, language: str, contest_id: int | None = None,
+                   practice_id: int | None = None, db: Session = Depends(get_db)):
+    user = require_login(request, db)
+    _, language, _, contest = validate_target(db, user, problem_id, language, "history", contest_id, practice_id)
+    if contest and contest.is_exam_mode:
+        raise HTTPException(403)
+    rows = (db.query(Submission.id, Submission.code, Submission.result, Submission.created_at)
+            .filter_by(user_id=user.id, problem_id=problem_id, language=language,
+                       contest_id=contest_id, practice_id=practice_id)
+            .order_by(Submission.id.desc()).limit(10))
+    return JSONResponse([{"id": row.id, "code": row.code, "result": result_label(row.result),
+                          "time": format_kst(row.created_at)} for row in rows],
+                        headers={"Cache-Control": "private, no-store"})
+
+
 @app.post("/api/code-runs")
 def start_code_run(request: Request, problem_id: int = Form(...), language: str = Form(...),
                    code: str = Form(...), stdin: str = Form(""), contest_id: int | None = Form(None),
