@@ -9,7 +9,8 @@
         <div><a class="more" href="{{ root }}/admin?tab=practice">← {{ group.name }} 관리</a>
             <h1>학생별 제출 기록</h1></div>
         <a class="btn" href="{{ root }}/classroom/grades.csv">분반 누적 해결 수 CSV</a>
-        {% if practice %}<a class="btn" href="{{ root }}/practices/{{ practice }}">과제 보드</a>{% endif %}
+        <a class="btn" href="{{ root }}/growth{% if student %}?student={{ student }}{% endif %}">학습 추이</a>
+        {% if practice %}<a class="btn" href="{{ root }}/practices/{{ practice }}/assessment">과제 평가</a><a class="btn" href="{{ root }}/practices/{{ practice }}">과제 보드</a>{% endif %}
     </div>
     <section class="card">
         <form class="class-filters">
@@ -80,7 +81,7 @@
     </section>
     {% if selected %}
     <section class="card g-space" id="review">
-        <div class="g-line"><h2>{{ selected.user.username }} · 제출 #{{ selected.id }}</h2><a class="more" href="{{ url(student,page) }}">목록으로 ↑</a></div>
+        <div class="g-line"><h2>{{ selected.user.username }} · 제출 #{{ selected.id }}</h2><a class="btn" href="{{ root }}/practices/{{ selected.practice_id }}/assessment?student={{ selected.user_id }}">과제 평가</a><a class="more" href="{{ url(student,page) }}">목록으로 ↑</a></div>
         <div class="g-line">
             <strong>{{ selected.practice.title }} · {{ selected.problem_id }} {{ selected.problem.title }}</strong>
             <small>{{ language_label(selected.language) }} · {{ result_label(selected.result) }} · {{ selected.runtime_ms }} ms · {{ '{:,}'.format(selected.memory_kb) }} KB</small>

@@ -54,7 +54,7 @@
             <section class="card g-assignment">
                 <div class="g-line"><h2>{{ focus.item.title }}</h2><a class="more" href="{{ practice_url }}">{{ work }} 상세 →</a></div>
                 <div class="g-line g-due">
-                    <span>{{ icon('time') }}{{ focus.item.end_time.strftime('%m월 %d일 %H:%M 마감') if focus.item.end_time else '마감 기한 없음' }}</span>
+                    <span>{{ icon('time') }}{% if focus.item.due_at %}{{ focus.item.due_at.strftime('%m월 %d일 %H:%M 정시 마감') }} · 지각 {{ focus.item.end_time.strftime('%m월 %d일 %H:%M') }}까지{% else %}{{ focus.item.end_time.strftime('%m월 %d일 %H:%M 마감') if focus.item.end_time else '마감 기한 없음' }}{% endif %}</span>
                     <strong>{{ focus.solved }} / {{ focus.total }} 완료</strong>
                 </div>
                 <div class="meter"><span style="width:{{ focus.percent }}%"></span></div>

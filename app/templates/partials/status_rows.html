@@ -1,0 +1,37 @@
+<div id="st-results">
+    <div class="st-summary"><span>검색 결과 <strong>{{ "{:,}".format(total_count) }}건</strong></span>
+        <small>제출 번호로 상세 보기 · 한국 시간</small></div>
+    <table class="st-list">
+        <thead><tr><th>번호</th><th>사용자</th><th>문제</th><th>결과</th><th>언어</th><th>실행 시간</th><th>메모리</th><th>제출 시각</th></tr></thead>
+        <tbody>
+        {% for s in submissions %}
+        {% set code=verdict_code(s) %}
+        {% set date=s.created_at|kst_time %}
+        <tr data-submission-id="{{ s.id }}" data-live="{{ 1 if s.judge_status not in ['DONE','FAILED'] else 0 }}" {% if user and user.id == s.user_id %}class="st-own"{% endif %}>
+            <td><a href="/submissions/{{ s.id }}">#{{ s.id }}</a></td>
+            <td>{% if s.user and not s.user.is_deleted %}<a href="/users/{{ s.user.username }}">{{ display_username(s.user) }}</a>{% else %}{{ display_username(s.user) }}{% endif %}</td>
+            <td>{% if s.contest_id %}
+                {% set alias=aliases.get((s.contest_id,s.problem_id)) %}
+                <a href="/contests/{{ s.contest_id }}{% if alias %}/problems/{{ alias }}{% endif %}">대회 {{ s.contest_id }}{% if alias %} · {{ alias }}{% endif %}</a>
+            {% elif s.problem.is_public and not s.problem.is_contest_only %}
+                <a href="/problems/{{ s.problem_id }}"><b>{{ s.problem_id }}</b> {{ problem_title(s.problem) }}</a>
+            {% else %}비공개 문제{% endif %}{% if s.practice_id %} <small>연습</small>{% endif %}</td>
+            <td><a href="/submissions/{{ s.id }}" class="pill {{ code }}">{{ result_label(code) }}</a></td>
+            <td>{{ language_label(s.language) }}</td>
+            <td>{{ '{:,} ms'.format(s.runtime_ms or 0) if s.runtime_ms or code=='AC' else '—' }}</td>
+            <td>{{ '{:,} KB'.format(s.memory_kb) if s.memory_kb else '—' }}</td>
+            <td><time title="{{ date }}">{{ date[11:19] }} <small>{{ date[:10] }}</small></time></td>
+        </tr>
+        {% else %}<tr><td colspan="8" class="st-empty">조건에 맞는 제출이 없습니다. <a href="{{ request.url.path }}">필터 초기화</a></td></tr>{% endfor %}
+        </tbody>
+    </table>
+    {% if total_pages>1 %}
+    <nav class="st-pages" aria-label="페이지">
+        {% if page>1 %}<a href="{{ href(page-1) }}">이전</a>{% endif %}
+        {% if page>3 %}<a href="{{ href(1) }}">1</a>…{% endif %}
+        {% for n in numbers %}<a href="{{ href(n) }}" {% if n==page %}aria-current="page"{% endif %}>{{ n }}</a>{% endfor %}
+        {% if page<total_pages-2 %}…<a href="{{ href(total_pages) }}">{{ total_pages }}</a>{% endif %}
+        {% if page<total_pages %}<a href="{{ href(page+1) }}">다음</a>{% endif %}
+    </nav>
+    {% endif %}
+</div>

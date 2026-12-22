@@ -344,6 +344,10 @@ class GroupContest(Base):
 class GroupPractice(Base):
     __tablename__ = "group_practices"
 
+    # Original KST cutoff, set only when the teacher extends the final cutoff for late work.
+    due_at = Column(DateTime(timezone=False), nullable=True)
+    grades_visible = Column(Boolean, nullable=False, default=False, server_default="false")
+
     id = Column(Integer, primary_key=True, index=True)
     group_id = Column(Integer, ForeignKey("groups.id"), nullable=False)
     title = Column(String(200), nullable=False)
@@ -365,6 +369,17 @@ class GroupProblemSetProblem(Base):
 
     problem_set = relationship("GroupProblemSet")
     problem = relationship("Problem")
+
+
+class PracticeMark(Base):
+    __tablename__ = "practice_marks"
+    __table_args__ = (CheckConstraint("points >= 0 AND points <= 100"),)
+
+    item_id = Column(Integer, ForeignKey("group_practice_problems.id", ondelete="CASCADE"), primary_key=True)
+    student_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    points = Column(Integer, nullable=False)
+    note = Column(String(500), nullable=False)
+    updated_at = Column(DateTime(timezone=False), nullable=False)
 
 
 class GroupPracticeProblem(Base):

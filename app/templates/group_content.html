@@ -21,7 +21,10 @@
             <label for="group_content-1">제목</label><input id="group_content-1" type="text" name="title" required>
             <label for="group_content-2">설명</label><textarea data-write id="group_content-2" name="description" class="short-textarea"></textarea>
             <label for="group_content-3">시작 시각</label><input id="group_content-3" type="datetime-local" name="start_time" value="{{ default_start }}">
-            <label for="group_content-4">종료 시각</label><input id="group_content-4" type="datetime-local" name="end_time" value="{{ default_end }}">
+            <label for="group_content-4">{{ "정시 마감" if school else "종료 시각" }}</label><input id="group_content-4" type="datetime-local" name="end_time" value="{{ default_end }}">
+            {% if school %}<label for="late-until">지각 제출 마감 (선택)</label>
+            <input type="datetime-local" id="late-until" name="late_until">
+            <p class="hint">정시 마감 이후로 지정하면 그때까지 지각 제출을 받아요. 미입력 시 정시에 마감합니다.</p>{% endif %}
             <label for="group_content-5">초기 문제 번호</label><input id="group_content-5" type="text" name="problem_order" placeholder="선택 사항: 1000, 1001">
             <p class="hint">비워두면 빈 {{ work }} 목록이 먼저 생성됩니다. 생성 후 {{ work }} 상세 화면에서 문제 번호를 직접 추가할 수 있습니다.</p>
             <button type="submit">{{ work }} 추가</button>
@@ -38,6 +41,8 @@
         {% if item.description %}<div class="g-desc">{{ item.description|rich_text }}</div>{% endif %}
         <div class="g-meta">{{ item.start_time.strftime('%Y.%m.%d %H:%M') if item.start_time else '시작 제한 없음' }} – {{ item.end_time.strftime('%Y.%m.%d %H:%M') if item.end_time else '마감 없음' }} · KST</div>
         <div class="g-line">
+            {% if school and item.due_at %}<small>정시 마감 {{ item.due_at|plain_time }} · 지각 제출 허용</small>{% endif %}
+            {% if school and managing %}<a class="btn g-small" href="{{ root }}/practices/{{ item.id }}/assessment">과제 평가</a>{% endif %}
             {% if managing %}<span>문제 {{ card.total }}개</span>
             {% else %}<div class="g-progress">내 진행도 · {{ card.solved }} / {{ card.total }}문제<div class="meter"><span style="width:{{ card.percent }}%"></span></div></div>{% endif %}
             <a class="btn g-small" href="{{ root }}/practices/{{ item.id }}">{{ '문제 및 현황 관리' if managing else '상세 보기' }} →</a>

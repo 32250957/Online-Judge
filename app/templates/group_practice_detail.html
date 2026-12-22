@@ -10,6 +10,13 @@
         <div class="g-space">
             <div>
                 <h1>{{ practice.title }}</h1>
+                {% if school and (can_feedback or (membership and membership.role=='member')) %}
+                <div class="g-flex">
+                    {% if can_feedback or practice.grades_visible %}<a class="btn" href="/groups/{{ group.id }}/practices/{{ practice.id }}/assessment">{{ '과제 평가' if can_feedback else '내 평가 확인' }}</a>{% endif %}
+                    <a class="btn" href="/groups/{{ group.id }}/growth">{{ '학습 추이' if can_feedback else '내 학습 추이' }}</a>
+                </div>
+                {% endif %}
+                {% if practice.due_at %}<p>정시 마감 {{ practice.due_at|plain_time }} KST · 이후 제출은 지각으로 표시됩니다.</p>{% endif %}
                 {% if school and practice_is_open(practice) %}
                 {% if can_feedback or (membership and membership.role == 'member') %}
                 <form method="post" action="/groups/{{ group.id }}/practices/{{ practice.id }}/class-action">

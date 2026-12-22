@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block content %}
+{% set base='/groups/'~group.id %}
+{% set back=base~'/practices/'~practice.id %}
+<div class="g-space learn">
+    <div class="g-line"><div><a class="more" href="{{ back }}">← {{ practice.title }}</a>
+        <h1>{{ '과제 평가' if teacher else '내 평가' }}</h1></div>
+        {% if teacher %}<div class="g-flex"><a class="btn" href="{{ base }}/classroom?practice={{ practice.id }}">제출 기록</a>
+            <a class="btn" href="{{ back }}/assessment.csv">평가표 CSV</a></div>{% endif %}
+    </div>
+    {% if teacher %}
+    {% if request.query_params.get('saved') %}<p role="status" class="learn-saved">평가 설정을 반영했습니다.</p>{% endif %}
+    <div class="learn-cols">
+        <section class="card g-space"><div class="g-line"><h2>평가 공개</h2>
+            <span class="pill {{ 'AC' if practice.grades_visible }}">{{ '공개 중' if practice.grades_visible else '비공개' }}</span></div>
+            <small>공개하면 각 학생이 본인의 점수와 평가 근거를 볼 수 있어요. 이후 변경 사항도 바로 반영돼요.</small>
+            <form method="post"><input type="hidden" name="student" value="{{ person.id if person else 0 }}">
+                <button class="btn" name="action" value="{{ 'hide' if practice.grades_visible else 'release' }}">{{ '평가 숨기기' if practice.grades_visible else '학생에게 공개' }}</button></form>
+        </section>
+        <section class="card g-space"><h2>지각 제출</h2>
+            {% if practice.end_time %}
+            <small>정시 마감 {{ (practice.due_at or practice.end_time)|plain_time }} KST{% if practice.due_at %} · 최종 마감 {{ practice.end_time|plain_time }}{% endif %}<br>추가 기한을 설정하면 과제 제출이 연장돼요. 자동 감점은 없어요.</small>
+            <form method="post" class="g-flex"><input type="hidden" name="student" value="{{ person.id if person else 0 }}">
+                <input type="datetime-local" name="until" aria-label="추가 마감 시각 KST" min="{{ practice.end_time.strftime('%Y-%m-%dT%H:%M') }}" required>
+                <button class="btn" name="action" value="extend">기한 연장</button></form>
+            {% else %}<small>마감이 없는 과제입니다.</small>{% endif %}
+        </section>
+    </div>
+    {% endif %}
+    {% if person %}
+    <section class="card g-space">
+        <div class="g-line">
+            {% if teacher %}<form class="g-flex"><select name="student" aria-label="평가할 학생">{% for u in people %}<option value="{{ u.id }}" {% if u.id==person.id %}selected{% endif %}>{{ u.username }} {{ u.full_name or '' }}</option>{% endfor %}</select>
+                <button class="btn">학생 조회</button></form>{% endif %}
+            <a class="more" href="{{ base }}/growth?student={{ person.id }}">학습 추이 →</a>
+        </div>
+        <div class="g-line"><h2>{{ person.username }}의 과제 점수</h2><strong class="learn-score">{{ total }} / {{ rows|length * 100 }}점</strong></div>
+        <small>문제당 100점입니다. 자동 점수는 정답 100점, 그 외 0점이며 채점이 끝나면 바뀔 수 있어요. 수동 점수는 재제출해도 유지돼요. 정답이 있으면 첫 정답, 없으면 첫 제출로 지각을 판정해요.</small>
+    </section>
+    {% for row in rows %}
+    <section class="card g-space">
+        <div class="g-line"><h2>{{ row.item.problem_id }} · {{ problem_title(row.item.problem) }}</h2>
+            <strong>{{ '수동' if row.mark else '자동' }} {{ row.points }}점</strong></div>
+        <div class="g-flex"><span class="pill {{ 'AC' if row.state=='해결' }}">{{ row.state }}</span>
+            {% if row.timing!='미제출' %}<span class="pill {{ 'amber' if row.timing=='지각' }}">{{ row.timing }}</span>{% endif %}
+            {% if row.mark %}<small>자동 {{ row.auto }}점</small>{% endif %}
+            {% if row.newer %}<span class="pill amber">평가 후 재제출</span>{% endif %}
+            {% if teacher %}<a class="more" href="{{ base }}/classroom?practice={{ practice.id }}&amp;student={{ person.id }}&amp;problem={{ row.item.problem_id }}#attempts">제출 확인 →</a>{% endif %}
+        </div>
+        {% if teacher %}
+        <form method="post" class="learn-mark">
+            <input type="hidden" name="student" value="{{ person.id }}"><input type="hidden" name="item_id" value="{{ row.item.id }}">
+            <input type="hidden" name="version" value="{{ row.mark.updated_at.isoformat() if row.mark else '' }}">
+            <label>수동 점수<input name="points" type="number" min="0" max="100" value="{{ row.points }}" required></label>
+            <label>평가 근거<input name="note" maxlength="500" placeholder="예외 처리까지 구현하면 만점이에요." value="{{ row.mark.note if row.mark else '' }}" required></label>
+            <button name="action" value="mark">점수 저장</button>
+            {% if row.mark %}<button class="btn" name="action" value="reset" formnovalidate>자동으로 복원</button>{% endif %}
+        </form>
+        {% elif row.mark %}<p>{{ row.mark.note }}</p>{% endif %}
+    </section>
+    {% else %}<p>등록된 문제가 없습니다.</p>{% endfor %}
+    {% else %}<p class="card">평가할 학생이 없습니다.</p>{% endif %}
+</div>
+{% endblock %}

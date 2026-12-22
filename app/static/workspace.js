@@ -50,6 +50,30 @@ else window.GOJWorkspace = (cm, form, language) => {
         cm.setOption('tabSize',Number(e.target.value));
     };
     if (form.dataset.exam === '1') return;
+    const snippets = {
+        python: [['반복문','for i in range(n):\n\tpass'],['정수 여러 개','a = list(map(int, input().split()))'],['함수','def solve():\n\tpass']],
+        c: [['반복문','for (int i = 0; i < n; ++i) {\n\t\n}'],['정수 입력','int n;\nscanf("%d", &n);'],['조건문','if (condition) {\n\t\n}']],
+        cpp: [['반복문','for (int i = 0; i < n; ++i) {\n\t\n}'],['벡터 입력','std::vector<int> a(n);\nfor (int &x : a) std::cin >> x;'],['정렬','std::sort(a.begin(), a.end());']],
+        java: [['반복문','for (int i = 0; i < n; ++i) {\n\t\n}'],['정수 입력','java.util.Scanner sc = new java.util.Scanner(System.in);\nint n = sc.nextInt();'],['출력','System.out.println(answer);']]
+    };
+    const picker=el('insert-snippet');
+    function fillPicker() {
+        picker.replaceChildren(new Option('코드 조각 삽입',''),
+            ...snippets[language.value].map(([title],i)=>new Option(title,String(i))));
+    }
+    fillPicker();
+    language.addEventListener('change',fillPicker);
+    picker.onchange=()=>{
+        if (!picker.value) return;
+        const pos=cm.getCursor('to');
+        const indent=cm.getLine(pos.line).slice(0,pos.ch).match(/^\s*/)[0];
+        const text=snippets[language.value][picker.value][1]
+            .replaceAll('\t',' '.repeat(cm.getOption('indentUnit'))).replaceAll('\n','\n'+indent);
+        cm.setCursor(pos);
+        cm.replaceRange(text,pos);
+        picker.value='';
+        cm.focus();
+    };
     const params = () => {
         const q = new URLSearchParams();
         for (const name of ['problem_id','language','contest_id','practice_id'])

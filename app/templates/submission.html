@@ -1,16 +1,26 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>제출 결과 #{{ submission.id }}</h2>
-<section class="box">
-    <p><b>사용자:</b> {{ display_username(submission.user) }}</p>
-    <p><b>문제:</b> {% if contest_link %}{{ contest_link.label }}{% else %}{{ submission.problem_id }}{% endif %}</p>
-    <p><b>대회:</b> {{ submission.contest.title if submission.contest else "-" }}</p>
-    <p><b>언어:</b> {{ submission.language }}</p>
+<div class="st-board">
+<div class="st-heading">
+    <h1>제출 #{{ submission.id }}</h1>
+    <a class="btn" href="{{ '/contests/' ~ submission.contest_id if exam else '/submissions' }}">{{ '시험으로' if exam else '채점 현황' }} →</a>
+</div>
+<section class="card">
     {% set code = verdict_code(submission) %}
-    <p><b>결과:</b> <span id="judge-result" aria-live="polite" class="pill {{ code }}">{{ result_label(code) }}</span></p>
-    <p><b>실행시간:</b> <span id="runtime-ms">{{ submission.runtime_ms }}</span> ms</p>
-    <p><b>메모리:</b> <span id="memory-kb">{{ "{:,}".format(submission.memory_kb or 0) }}</span> KB</p>
-    <p><b>코드 공개 설정:</b> {% if submission.contest_id %}대회 제출 비공개{% elif submission.problem.force_private_submission %}문제 강제 비공개{% else %}{{ visibility_label(submission.visibility) }}{% endif %}</p>
+    <div class="st-heading">
+        <h2>{% if submission.contest_id %}대회 {{ submission.contest_id }} · {{ contest_link.label if contest_link else '문제' }}
+            {% elif submission.problem.is_public and not submission.problem.is_contest_only %}<a href="/problems/{{ submission.problem_id }}">{{ submission.problem_id }} · {{ problem_title(submission.problem) }}</a>
+            {% else %}비공개 문제{% endif %}</h2>
+        <span id="judge-result" aria-live="polite" class="pill {{ code }}">{{ result_label(code) }}</span>
+    </div>
+    <div class="st-stats">
+        <div>사용자<strong>{{ display_username(submission.user) }}</strong></div>
+        <div>언어<strong>{{ language_label(submission.language) }}</strong></div>
+        <div>실행 시간<strong><span id="runtime-ms">{{ submission.runtime_ms or 0 }}</span> ms</strong></div>
+        <div>메모리<strong><span id="memory-kb">{{ "{:,}".format(submission.memory_kb or 0) }}</span> KB</strong></div>
+        <div>제출 시각<strong>{{ submission.created_at|kst_time }}</strong></div>
+    </div>
+    <p class="hint">코드 공개 설정 · {% if submission.contest_id %}대회 제출 비공개{% elif submission.problem.force_private_submission %}문제 강제 비공개{% else %}{{ visibility_label(submission.visibility) }}{% endif %}</p>
 {% if user and user.is_admin %}
 <form action="/admin/submissions/{{ submission.id }}/rejudge" method="post" class="inline-actions" onsubmit="return confirmDanger(this, '재채점하겠습니다', '이 제출을 재채점 큐에 넣습니다.');">
     <button type="submit">이 제출 재채점</button>
@@ -21,12 +31,12 @@
 {% endif %}
 </section>
 {% if detail_message_visible %}
-<section class="box">
+<section class="card st-block">
     <h3>상세 채점 메시지</h3>
     <pre id="submission-detail">{{ submission.detail }}</pre>
 </section>
 {% endif %}
-<section class="box">
+<section class="card st-block">
     <h3>제출 코드</h3>
     {% if user and user.id == submission.user_id and not submission.contest_id and not submission.practice_id
           and submission.problem.is_public and not submission.problem.is_contest_only
@@ -35,9 +45,9 @@
         <a class="btn" href="/boards/question?problem={{ submission.problem_id }}&amp;submission={{ submission.id }}">이 제출로 질문하기</a>
     {% endif %}
     {% if code_visible %}
-        <pre>{{ submission.code }}</pre>
+        <div class="goj-md">{{ snippet|safe }}</div>
     {% else %}
-        <div class="error-box">이 제출 코드는 제출자 본인과 관리자만 확인할 수 있습니다.</div>
+        <p class="hint">이 코드에 대한 열람 권한이 없습니다.</p>
     {% endif %}
 </section>
 
@@ -80,4 +90,5 @@ if (window.EventSource) {
 }
 </script>
 {% endif %}
+</div>
 {% endblock %}

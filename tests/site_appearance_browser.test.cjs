@@ -152,3 +152,16 @@ test('line comparison preserves input and handles large changes',()=>{
         assert.equal(rows.filter(([mark])=>mark!=='-').map(row=>row[1]).join('\n'),current);
     }
 });
+
+test('simple typed receivers narrow local method suggestions',()=>{
+    const {choices}=require('../app/static/completion.js');
+    for (const [lang,src,include,exclude] of [
+        ['python','a = []','append','keys'],['python','a = {}','items','append'],
+        ['java','Scanner a = new Scanner(System.in);','nextInt','substring'],
+        ['cpp','std::stack<int> a;','top','push_back']
+    ]) {
+        const words=choices(lang,'a.',src,false);
+        assert.ok(words.includes(include));
+        assert.ok(!words.includes(exclude));
+    }
+});
