@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block content %}
+{% set root='/groups/'~group.id %}
+<div class="g-space learn">
+    <div class="g-line">
+        <div><a class="more" href="{{ root }}{{ '/classroom' if teacher else '?tab=practice' }}">← {{ group.name }}</a><h1>학습 추이</h1></div>
+        {% if teacher and people %}
+        <form class="g-flex"><select name="student" aria-label="학생 선택">
+            {% for u in people %}<option value="{{ u.id }}" {% if person.id==u.id %}selected{% endif %}>{{ u.username }} {{ u.full_name or '' }}</option>{% endfor %}
+        </select><button>학생 조회</button></form>{% endif %}
+    </div>
+    {% if report %}
+    <section class="card g-space">
+        <div class="g-line"><h2>{{ person.username }}의 과제 기록</h2><strong class="learn-score">{{ report.total }}문제 중 {{ report.solved }}문제 해결</strong></div>
+        <small>이 분반의 공개 과제 문제만 집계해요. 같은 문제는 한 번만 세고, 개인 연습과 대회는 제외해요.</small>
+        <div class="g-line"><h2>최근 8주</h2><small>월요일 시작 · 한국 시간</small></div>
+        <div class="learn-plot">
+        {% for w in report.weeks %}
+            <div><div class="learn-bars">
+                {% for name,n in [('첫 시도',w.tried),('첫 해결',w.solved)] %}
+                <div title="{{ w.date }} {{ name }} {{ n }}문제" style="height:{{ n*100/report.peak }}%"><span>{{ n }}</span></div>
+                {% endfor %}</div><small>{{ w.date }}</small></div>
+        {% endfor %}
+        </div>
+        <div class="g-flex"><span class="pill violet">첫 시도</span><span class="pill AC">첫 해결</span><small>이전에 시도한 문제를 이번 주에 처음 해결하면 이번 주 해결 수에만 포함돼요.</small></div>
+    </section>
+    <div class="learn-cols">
+        <section class="card"><h2>태그별 해결 현황</h2><small>미해결 문제가 많은 순 · 해결 / 시도</small>
+        {% for tag in report.tags %}<div class="learn-item"><div class="g-line"><strong>{{ tag.name }}</strong><span>{{ tag.solved }} / {{ tag.tried }}</span></div>
+            <div class="meter"><span style="width:{{ tag.solved*100/tag.tried }}%"></span></div></div>
+        {% else %}<p class="g-empty">태그가 있는 문제를 시도하면 표시돼요.</p>{% endfor %}</section>
+        <section class="card"><h2>다시 풀어 볼 문제</h2><small>아직 해결하지 못한 문제 중 시도가 많은 순</small>
+        {% for n,last,p in report.review %}<div class="learn-item">
+            {% if teacher %}<a class="more" href="{{ root }}/classroom?student={{ person.id }}&amp;problem={{ p.id }}#attempts" >{{ p.id }} · {{ problem_title(p) }} →</a>
+            {% else %}<a class="more" href="/problems/{{ p.id }}">{{ p.id }} · {{ problem_title(p) }} →</a>{% endif %}
+            <div><small>{{ n }}회 시도 · {{ last|kst_time }}</small></div></div>
+        {% else %}<p class="g-empty">{{ '시도한 문제를 모두 해결했어요.' if report.total else '아직 시도한 문제가 없어요.' }}</p>{% endfor %}</section>
+    </div>
+    {% else %}<p class="card">학습 기록을 조회할 학생이 없습니다.</p>{% endif %}
+</div>
+{% endblock %}

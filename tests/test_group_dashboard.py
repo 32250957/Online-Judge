@@ -246,3 +246,144 @@ def test_live_class_actions_gradebook_and_followup(classroom, db):
                       code='pass', created_at=msg.created_at+timedelta(seconds=3)))
     db.commit()
     assert '읽음 · 재제출' in client.get('/groups/1/classroom').text
+
+
+def test_assessment_roles_release_and_reset(classroom, db):
+    from app.models import PracticeMark
+    url = "/groups/1/practices/1/assessment"
+    c = classroom
+    csrf = login(c, 'student')
+    assert c.get(url).status_code == 403
+    assert c.get(url+'.csv').status_code == 403
+    assert c.post(url, data=dict(csrf_token=csrf, action='release')).status_code == 403
+    csrf = login(c, 'teacher')
+    assert c.get(url).status_code == 200
+    assert c.get('/groups/2/practices/3/assessment').status_code == 403
+    assert c.get('/groups/1/practices/3/assessment').status_code == 404
+    item = db.query(GroupPracticeProblem).filter_by(practice_id=1, problem_id=3).one()
+    data = dict(student=2, item_id=item.id, csrf_token=csrf, action='mark', points=65, note='<b>good effort</b>')
+    assert c.post(url,data=data|dict(student=4)).status_code == 404
+    assert c.post(url,data=data|dict(item_id=4)).status_code == 404
+    assert c.post(url,data=data|dict(points=105)).status_code == 422
+    assert c.post(url,data=data|dict(note=' ')).status_code == 400
+    assert '165 / 300점' in c.post(url,data=data).text
+    assert c.post(url,data=data).status_code == 409
+    mark = db.get(PracticeMark,(item.id,2))
+    assert mark.points == 65
+    assert '미해결,정시,0,65,수동' in c.get(url+'.csv').text
+    assert c.post(url,data=dict(csrf_token=csrf,action='release')).status_code == 200
+    login(c,'student')
+    page = c.get(url)
+    assert '165 / 300점' in page.text and '&lt;b&gt;good effort&lt;/b&gt;' in page.text
+    assert 'name="points"' not in page.text and 'private1' not in page.text
+    assert c.get(url+'?student=3').status_code == 403
+    csrf=login(c,'teacher')
+    reset = dict(data,action="reset",csrf_token=csrf,version=mark.updated_at.isoformat())
+    assert '100 / 300점' in c.post(url,data=reset).text
+    assert db.query(Submission).filter_by(practice_id=1,user_id=2,result='WA').count()==1
+
+
+def test_late_window_and_growth_scope(classroom, db, app_main):
+    from app.time_utils import local_to_utc
+    c = classroom
+    csrf=login(c,'teacher')
+    url = '/groups/1/practices/4/assessment'
+    practice = db.get(GroupPractice,4)
+    old = practice.end_time
+    data = dict(csrf_token=csrf,action='extend',until='2020-01-01T09:30')
+    assert c.post(url,data=data).status_code==400
+    new = app_main.now()+timedelta(days=2)
+    for delta in [0,1]:
+        data['until']=(new+timedelta(days=delta)).strftime('%Y-%m-%dT%H:%M')
+        assert c.post(url,data=data).status_code==200
+    db.refresh(practice)
+    assert app_main.group_practice_is_open(practice) and practice.due_at == old
+    db.get(Problem,1).tags='dp'
+    db.get(Problem,3).tags='dp'
+    for problem, seconds in [(1,0),(2,1)]:
+        db.add(Submission(user_id=2,practice_id=4,problem_id=problem,language='python',code='pass',
+                          result='AC',judge_status='DONE',created_at=local_to_utc(old)+timedelta(seconds=seconds)))
+    db.commit()
+    csv=c.get(url+'.csv').text
+    assert 'student,1,해결,정시' in csv and 'student,2,해결,지각' in csv
+    assert c.get('/groups/1/growth?student=4').status_code==404
+    login(c,'student')
+    assert c.get('/groups/1/growth?student=3').status_code==403
+    assert c.get('/groups/2/growth').status_code==403
+    report=c.get('/groups/1/growth').context['report']
+    assert report['total']==3 and report['solved']==3
+    assert report['tags'][0]['tried']==2
+    assert sum(w['solved'] for w in report['weeks'])==3
+
+
+def test_status_and_exam_visibility(classroom, db, app_main):
+    c=classroom
+    queued = db.get(Submission,1)
+    queued.judge_status='JUDGING'
+    db.commit()
+    login(c,'student')
+    board = c.get('/my-submissions?result=JUDGING&page=abc&per_page=x',headers={'X-GOJ-View':'rows'})
+    assert 'data-submission-id="1"' in board.text and 'pass' not in board.text
+    assert 'data-submission-id="1"' not in c.get('/my-submissions?result=AC').text
+    assert 'data-submission-id=' not in c.get('/submissions?problem_id=' + '9'*150).text
+    assert 'data-submission-id="1"' in c.get('/submissions?username=stu').text
+    exam=db.get(Contest,1)
+    exam.start_time=app_main.now()-timedelta(minutes=1)
+    exam.end_time=app_main.now()+timedelta(minutes=30)
+    exam.is_exam_mode=exam.is_public=True
+    for uid in (2,3):
+        db.add(Submission(user_id=uid,problem_id=1,contest_id=1,language='python',code='pass'))
+    db.commit()
+    assert c.get('/groups/1/growth',follow_redirects=False).status_code==303
+    assert c.get('/submissions/7').status_code==404
+    assert c.get('/submissions/6').status_code==200
+    assert [s['id'] for s in c.get('/api/submissions/status-bulk?ids=1,6,7').json()['submissions']]==[6]
+
+
+def test_assessment_zip_roundtrip_and_legacy_archive(classroom, db, app_main):
+    import io
+    import zipfile
+    import json
+    from pathlib import Path
+    from app.models import PracticeMark
+
+    for name in ('problems', 'uploads'):
+        Path(name).mkdir(exist_ok=True)
+    db.add(PracticeMark(item_id=1, student_id=2, points=85, note='한글 평가', updated_at=app_main.utc_now()))
+    db.get(GroupPractice,1).grades_visible=True
+    db.commit()
+    data=app_main.build_backup_zip(db)
+    db.query(PracticeMark).delete()
+    db.commit()
+    app_main.restore_backup_zip(db,data)
+    assert db.get(PracticeMark,(1,2)).note=='한글 평가'
+    old=io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(old,'w') as archive:
+        for path in source.namelist():
+            if path=='db/practice_marks.json':
+                continue
+            content=source.read(path)
+            if path=='db/group_practices.json':
+                content=json.dumps([{k:v for k,v in row.items() if k not in ('grades_visible','due_at')}
+                                    for row in json.loads(content)])
+            archive.writestr(path,content)
+    db.rollback()
+    app_main.restore_backup_zip(db,old.getvalue())
+    assert db.query(PracticeMark).count()==0 and not db.get(GroupPractice,1).grades_visible
+
+
+def test_create_late_window_is_school_only(classroom,db,app_main):
+    c=classroom
+    csrf=login(c,'teacher')
+    from sqlalchemy import text
+    for table in ('group_practices','group_practice_problems'):
+        db.execute(text(f"SELECT setval('{table}_id_seq', (SELECT MAX(id) FROM {table}))"))
+    db.commit()
+    data=dict(title='late practice',csrf_token=csrf,problem_order='1',
+              end_time='2030-05-02T12:00',late_until='2030-05-03T12:00')
+    assert c.post('/groups/2/practices/new',data=data).status_code==400
+    assert c.post('/groups/1/practices/new',data=dict(data,end_time='')).status_code==400
+    assert c.post('/groups/1/practices/new',data=data,follow_redirects=False).status_code==303
+    p=db.query(GroupPractice).filter_by(title='late practice').one()
+    assert p.end_time-p.due_at==timedelta(days=1)
+    assert '지각 제출 허용' in c.get('/groups/1/admin?tab=practice').text

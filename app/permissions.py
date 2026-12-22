@@ -158,6 +158,9 @@ def visible_submissions_query(db: Session, user: Optional[User]):
     query = db.query(Submission)
     if user and user.is_admin:
         return query
+    lock = get_active_school_exam_lock(db, user)
+    if lock:
+        return query.filter(Submission.contest_id == lock["contest"].id, Submission.user_id == user.id)
     group_ids = set()
     if user:
         group_ids.update(row[0] for row in db.query(GroupMember.group_id).filter(GroupMember.user_id == user.id))
@@ -168,7 +171,7 @@ def visible_submissions_query(db: Session, user: Optional[User]):
     for link in db.query(GroupContest).all():
         grouped.setdefault(link.contest_id, []).append(link.group_id)
     for contest in db.query(Contest).all():
-        if (not contest.is_public or contest.hide_ranking or not contest_has_started(contest)
+        if ((contest.is_exam_mode and not contest_is_closed(contest)) or not contest.is_public or contest.hide_ranking or not contest_has_started(contest)
                 or any(gid not in group_ids for gid in grouped.get(contest.id, []))):
             continue
         visible_ids.append(contest.id)

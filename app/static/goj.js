@@ -145,10 +145,17 @@
     if (timer) {
         const { start, end, clock, ended } = timer.dataset;
         const offset = Number(clock) - Date.now();
+        const exam = $('#exam-time');
+        const warning = $('#exam-alert');
         function tick() {
             const now = Date.now() + offset;
             if (timer.dataset.ended === '1' || now > Number(timer.dataset.end)) {
                 timer.textContent = '대회 종료';
+                if (exam) {
+                    exam.textContent='시험 종료';
+                    warning.textContent='제출이 마감됐어요.';
+                    setTimeout(tick, 1000);
+                }
                 return;
             }
             const before = now < Number(start);
@@ -160,6 +167,12 @@
                 ? `${days}일 ${hours}시간 ${minutes}분`
                 : `${hours}시간 ${minutes}분 ${seconds % 60}초`;
             timer.textContent = (before ? '시작까지 ' : '종료까지 ') + duration;
+            if (exam) {
+                exam.textContent=timer.textContent;
+                const threshold=[60,300,600].find(t=>seconds<=t);
+                const alert=!before && threshold ? '마감까지 '+(threshold/60)+'분 이내입니다.' : '';
+                if (alert!==warning.textContent) warning.textContent=alert;
+            }
             setTimeout(tick, 1000);
         }
         tick();

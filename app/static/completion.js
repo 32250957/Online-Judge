@@ -13,6 +13,48 @@
         c: {},
         java: {System:'out in err arraycopy currentTimeMillis', out:'print println printf flush', err:'print println printf', Math:'min max pow sqrt abs ceil floor round', Integer:'parseInt valueOf MAX_VALUE MIN_VALUE', Long:'parseLong valueOf MAX_VALUE MIN_VALUE', Arrays:'sort fill binarySearch asList', Collections:'sort reverse min max', '*':'nextInt nextLong nextLine next readLine append charAt substring length add remove size get set put containsKey equals toString split'}
     };
+    // Only narrow suggestions for simple, recognizable declarations in nearby lines.
+    const typed = {
+        python: {
+            list:'append extend insert pop sort reverse remove index count clear copy',
+            dict:'items keys values get pop update clear setdefault copy',
+            set:'add discard remove pop update union intersection clear',
+            str:'split strip join replace lower upper startswith endswith find count'
+        },
+        java: {
+            Scanner:'nextInt nextLong nextLine next nextDouble hasNext hasNextInt close',
+            String:'charAt substring length contains equals indexOf split trim toCharArray',
+            StringBuilder:'append delete insert length reverse setCharAt toString',
+            ArrayList:'add get set remove size clear contains isEmpty',
+            HashMap:'put get getOrDefault containsKey remove size keySet values entrySet'
+        },
+        cpp: {
+            vector:'push_back pop_back emplace_back front back begin end size empty clear insert erase reserve resize at',
+            string:'push_back pop_back begin end size length empty clear insert erase find substr append at',
+            queue:'push pop front back size empty emplace',
+            stack:'push pop top size empty emplace',
+            priority_queue:'push pop top size empty emplace'
+        }
+    };
+    function infer(lang,name,source) {
+        if (!typed[lang]) return '';
+        for (const line of source.slice(-12000).split('\n').reverse()) {
+            if (line.length>320) continue;
+            if (lang==='python') {
+                const m=line.match(/^\s*(\w+)\s*=\s*(?!=)(.*)$/);
+                if (!m || m[1]!==name) continue;
+                const value=m[2];
+                if (/^(list\(|\[)/.test(value)) return 'list';
+                if (/^(dict\(|\{\s*\}|\{[^}]*:)/.test(value)) return 'dict';
+                if (/^(set\(|\{)/.test(value)) return 'set';
+                if (/^(str\(|['"])/.test(value)) return 'str';
+                return '';
+            }
+            const m=line.match(/^\s*(?:(?:const|final)\s+)?(?:std::|java\.util\.)?(\w+)(?:<[^;]+>)?\s+(\w+)\b/);
+            if (m && m[2]===name && Object.hasOwn(typed[lang],m[1])) return m[1];
+        }
+        return '';
+    }
     function choices(lang, line, source, manual) {
         const match = /([a-zA-Z_]\w*)(\.|::|->)([a-zA-Z_]\w*)?$/.exec(line);
         const prefix = match ? match[3] || '' : line.match(/[a-zA-Z_]\w*$/)?.[0] || '';
@@ -22,7 +64,8 @@
         if (!pool) return [];
         let candidates;
         if (receiver) {
-            const members = Object.hasOwn(pool, receiver) ? pool[receiver] : pool['*'] || '';
+            const type=infer(lang,receiver,source);
+            const members=type ? typed[lang][type] : Object.hasOwn(pool,receiver) ? pool[receiver] : pool['*'] || '';
             candidates = members.split(' ');
         } else if (/^\s*#\s*\w*$/.test(line) && ['c','cpp'].includes(lang)) {
             candidates = ['include','define','ifdef','ifndef','endif','pragma'];

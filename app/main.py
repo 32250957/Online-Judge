@@ -39,8 +39,8 @@ from app.models import (
     JudgeJob, JudgeLog, AuditLog, ContestEditorial, BoardPost, BoardComment, ProfileAsset,
 )
 from app.security import hash_password, password_hash_needs_upgrade, verify_password
-from app.models import CodeRun, SiteAppearance, SignupChallenge, StudyEntry
-from app import signup, authoring, trials, classroom, class_actions, event_ops
+from app.models import PracticeMark, CodeRun, SiteAppearance, SignupChallenge, StudyEntry
+from app import assessment, status_board, signup, authoring, trials, classroom, class_actions, event_ops
 from tools.oj_ops import latest_automatic
 from sqlalchemy.exc import IntegrityError
 from app.site_appearance import (
@@ -135,7 +135,7 @@ BACKUP_MODEL_LIST = [
     User, AlgorithmTag, Problem, ProblemExample, ProblemNote, ProblemHint, Contest, ContestProblem,
     ContestEditorial, Submission, ContestQuestion, Group, GroupMember, GroupJoinRequest,
     GroupProblemSet, GroupProblemSetProblem, GroupPractice, GroupPracticeProblem,
-    GroupContest, JudgeJob, JudgeLog, AuditLog, BoardPost, BoardComment, ProfileAsset, Message, SiteAppearance, StudyEntry,
+    GroupContest, JudgeJob, JudgeLog, AuditLog, BoardPost, BoardComment, ProfileAsset, Message, SiteAppearance, StudyEntry, PracticeMark,
 ]
 BACKUP_RESTORE_CONFIRM_TEXT = "복구합니다"
 MAX_IMAGE_UPLOAD_BYTES = int(os.getenv("MAX_IMAGE_UPLOAD_BYTES", str(5 * 1024 * 1024)))
@@ -234,6 +234,7 @@ def delete_user_account(db: Session, target: User) -> None:
     target.full_name = ""
     target.student_id = ""
     db.query(GroupJoinRequest).filter(GroupJoinRequest.user_id == target.id).delete(synchronize_session=False)
+    db.query(PracticeMark).filter_by(student_id=target.id).delete(synchronize_session=False)
     db.query(StudyEntry).filter_by(user_id=target.id).delete(synchronize_session=False)
     db.query(Message).filter(Message.user_id == target.id).delete(synchronize_session=False)
 
@@ -628,7 +629,7 @@ def can_view_submission_code(viewer: Optional[User], submission: Submission) -> 
         return False
     if submission.visibility == "public":
         return True
-    if submission.visibility == "accepted_only" and submission.result == "AC":
+    if submission.visibility == "accepted_only" and submission.judge_status == "DONE" and submission.result == "AC":
         return True
     return False
 
@@ -1893,68 +1894,7 @@ def submit(request: Request, problem_id: int = Form(...), language: str = Form(.
     return RedirectResponse(url=f"/submissions/{submission.id}", status_code=303)
 
 
-def render_submissions_page(request: Request, db: Session, only_mine: bool):
-    user = require_login(request, db) if only_mine else get_current_user(request, db)
-    query = visible_submissions_query(db, user)
-    if only_mine:
-        query = query.filter(Submission.user_id == user.id)
-
-    problem_id = request.query_params.get("problem_id", "").strip()
-    username = request.query_params.get("username", "").strip()
-    language = request.query_params.get("language", "").strip()
-    result = request.query_params.get("result", "").strip()
-    contest_scope = request.query_params.get("contest_scope", "").strip()
-    page = max(int(request.query_params.get("page", "1") or 1), 1)
-    per_page = int(request.query_params.get("per_page", "50") or 50)
-    if per_page not in {25, 50, 100, 200}:
-        per_page = 50
-
-    if problem_id:
-        if problem_id.isdigit():
-            query = query.filter(Submission.problem_id == int(problem_id))
-        else:
-            query = query.filter(False)
-    if username:
-        query = query.join(User, Submission.user_id == User.id).filter(User.username.ilike(f"%{username}%"))
-    if language:
-        query = query.filter(Submission.language == normalize_language(language))
-    if result:
-        query = query.filter(Submission.result == result)
-    if contest_scope == "contest":
-        query = query.filter(Submission.contest_id.isnot(None))
-    elif contest_scope == "practice":
-        query = query.filter(Submission.practice_id.isnot(None))
-    elif contest_scope == "normal":
-        query = query.filter(Submission.contest_id.is_(None), Submission.practice_id.is_(None))
-
-    total_count = query.count()
-    total_pages = max((total_count + per_page - 1) // per_page, 1)
-    if page > total_pages:
-        page = total_pages
-    items = (
-        query.options(joinedload(Submission.user), joinedload(Submission.problem))
-        .order_by(Submission.id.desc())
-        .offset((page - 1) * per_page)
-        .limit(per_page)
-        .all()
-    )
-    filters = {"problem_id": problem_id, "username": username, "language": language, "result": result, "contest_scope": contest_scope, "per_page": per_page}
-    result_options = [row[0] for row in db.query(Submission.result).distinct().order_by(Submission.result.asc()).all() if row[0]]
-    return templates.TemplateResponse("submissions.html", {
-        "request": request,
-        "user": user,
-        "submissions": items,
-        "only_mine": only_mine,
-        "filters": filters,
-        "result_options": result_options,
-        "language_options": SUPPORTED_LANGUAGES,
-        "visibility_label": visibility_label,
-        "get_contest_link": lambda s: get_contest_link_for_submission(db, s),
-        "page": page,
-        "per_page": per_page,
-        "total_pages": total_pages,
-        "total_count": total_count,
-    })
+app.include_router(status_board.router(get_db, get_current_user, require_login, templates, RESULT_LABELS))
 
 
 def _active_worker_count(db: Session) -> int:
@@ -2085,16 +2025,6 @@ def api_user_judge_queue_status(request: Request, db: Session = Depends(get_db))
         ],
     }
 
-@app.get("/submissions", response_class=HTMLResponse)
-def submissions(request: Request, db: Session = Depends(get_db)):
-    return render_submissions_page(request, db, only_mine=False)
-
-
-@app.get("/my-submissions", response_class=HTMLResponse)
-def my_submissions(request: Request, db: Session = Depends(get_db)):
-    return render_submissions_page(request, db, only_mine=True)
-
-
 @app.get("/submissions/{submission_id}", response_class=HTMLResponse)
 def submission_detail(submission_id: int, request: Request, db: Session = Depends(get_db)):
     user = get_current_user(request, db)
@@ -2108,7 +2038,7 @@ def submission_detail(submission_id: int, request: Request, db: Session = Depend
         create_message(db, submission.user_id, "제출 코드 열람 알림", f"{user.username}님이 제출 #{submission.id} 코드를 확인했습니다.", "code_view", related_submission_id=submission.id)
         db.commit()
     detail_message_visible = can_view_submission_detail_message(user, submission)
-    return templates.TemplateResponse("submission.html", {"request": request, "user": user, "submission": submission, "contest_link": contest_link, "code_visible": code_visible, "detail_message_visible": detail_message_visible, "visibility_label": visibility_label})
+    return templates.TemplateResponse("submission.html", {"request": request, "user": user, "submission": submission, "contest_link": contest_link, "code_visible": code_visible, "snippet": authoring.Renderer().block_code(submission.code, submission.language) if code_visible else None, "exam": bool(exam_lock), "detail_message_visible": detail_message_visible, "visibility_label": visibility_label})
 
 
 def requeue_stuck_judging_submissions(db: Session, minutes: int = 10, actor: str = "system") -> int:
@@ -2194,8 +2124,8 @@ def api_submission_status_bulk(ids: str, request: Request, db: Session = Depends
     requeue_stuck_judging_submissions(db, actor="api")
     wanted = []
     for token in ids.replace(" ", ",").split(","):
-        if token.strip().isdigit():
-            wanted.append(int(token.strip()))
+        if token.isascii() and token.isdigit() and len(token) <= 10 and int(token) <= 2147483647:
+            wanted.append(int(token))
     wanted = wanted[:100]
     if not wanted:
         return {"submissions": []}
@@ -2620,7 +2550,8 @@ def render_contest(request, db, contest_id, *, managing):
     problem_list_visible = managing or can_view_contest_problem_list(viewer, contest)
     problem_editable = managing and not contest_is_closed(contest) and not (
         contest.is_exam_mode and contest_has_started(contest) and not user.is_admin)
-    ranking_visible = not managing and problem_list_visible and contest_ranking_visible_to(viewer, contest)
+    ranking_visible = (not managing and problem_list_visible and contest_ranking_visible_to(viewer, contest)
+                       and (not contest.is_exam_mode or contest_is_closed(contest) or (manager and not preview)))
     tabs = {"overview": "기본 설정", "problems": "문제 관리"} if managing else {"problems": "문제"}
     if problem_editable:
         tabs["add-problem"] = "문제 추가"
@@ -3096,7 +3027,7 @@ def restore_backup_zip(db: Session, backup_bytes: bytes, *, progress=None) -> No
             model = model_by_table[table.name]
             table_path = f"db/{table.name}.json"
             # Older archives omit optional tables added later.
-            if table.name in {SiteAppearance.__tablename__, StudyEntry.__tablename__} and table_path not in zf.namelist():
+            if table.name in {SiteAppearance.__tablename__, StudyEntry.__tablename__, PracticeMark.__tablename__} and table_path not in zf.namelist():
                 restored[table.name] = []
                 continue
             if progress:
@@ -5323,7 +5254,7 @@ def add_problem_to_group_contest(group_id: int, group_contest_id: int, request: 
 
 
 @app.post("/groups/{group_id}/practices/new")
-def create_group_practice(group_id: int, request: Request, title: str = Form(...), description: str = Form(""), start_time: str = Form(""), end_time: str = Form(""), problem_order: str = Form(""), db: Session = Depends(get_db)):
+def create_group_practice(group_id: int, request: Request, title: str = Form(...), description: str = Form(""), start_time: str = Form(""), end_time: str = Form(""), problem_order: str = Form(""), db: Session = Depends(get_db), late_until: str = Form("")):
     user = require_login(request, db)
     group = db.query(Group).filter(Group.id == group_id).first()
     if group is None:
@@ -5333,7 +5264,10 @@ def create_group_practice(group_id: int, request: Request, title: str = Form(...
         start_dt = parse_datetime_local(start_time) if start_time.strip() else None
         end_dt = parse_datetime_local(end_time) if end_time.strip() else None
         problem_ids = parse_problem_id_list(problem_order)
-        create_group_practice_with_problems(
+        late_dt = parse_datetime_local(late_until) if late_until.strip() else None
+        if late_dt and (not can_manage_school_group_members(user, group, db) or not end_dt or late_dt <= end_dt):
+            raise ValueError("승인된 학교 분반에서만 정시 마감 이후의 추가 기한을 정할 수 있습니다.")
+        practice = create_group_practice_with_problems(
             db,
             group=group,
             title=title,
@@ -5342,6 +5276,8 @@ def create_group_practice(group_id: int, request: Request, title: str = Form(...
             end_time=end_dt,
             problem_ids=problem_ids,
         )
+        if late_dt:
+            practice.due_at, practice.end_time = end_dt, late_dt
         db.commit()
     except ValueError as exc:
         db.rollback()
@@ -5427,8 +5363,12 @@ def remove_problem_from_group_practice(group_id: int, practice_id: int, item_id:
         raise HTTPException(status_code=404, detail="Not found")
     require_group_owner_or_admin(user, group)
     practice = db.query(GroupPractice).filter(GroupPractice.id == practice_id, GroupPractice.group_id == group_id).first()
-    if practice and group_practice_is_closed(practice):
+    if not practice:
+        raise HTTPException(404)
+    if group_practice_is_closed(practice):
         raise HTTPException(status_code=403, detail="종료된 연습은 문제를 제거할 수 없습니다.")
+    if db.query(PracticeMark).filter_by(item_id=item.id).first():
+        raise HTTPException(409, "수동 평가가 남아 있는 문제입니다. 먼저 평가를 확인하세요.")
     db.delete(item)
     db.flush()
     relabel_group_practice_items(db, practice_id)
@@ -6048,6 +5988,7 @@ def csv_response(filename: str, rows: list[list]) -> StreamingResponse:
     return StreamingResponse(io.BytesIO(data), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename={filename}"})
 
 
+app.include_router(assessment.router(get_db, require_login, templates, csv_response))
 app.include_router(class_actions.router(get_db, require_login, csv_response))
 
 

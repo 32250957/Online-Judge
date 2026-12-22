@@ -14,7 +14,7 @@ def test_extracted_modules_and_web_upgrade():
     for path in paths:
         assert (root / path).is_file(), path
     for name in ("visitors accounts profiles calendar_kst problem_data contest_scores contests "
-                 "permissions practice_board notifications grading event_ops class_actions").split():
+                 "permissions practice_board notifications grading event_ops class_actions assessment status_board").split():
         path = f"app/{name}.py"
         assert path in paths
         for node in ast.walk(ast.parse((root / path).read_text())):

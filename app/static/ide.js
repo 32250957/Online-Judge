@@ -90,14 +90,80 @@
     samples.forEach((_, i) => sample.add(new Option('예제 ' + (i + 1), String(i))));
     const selectInput = () => {
         stdin.value = sample.value === '' ? custom : samples[sample.value][0];
+        byId('custom-output').hidden=sample.value!=='';
+        byId('case-list').value='';
+        byId('case-remove').disabled=true;
+        byId('case-name').value='';
+
         changed();
     };
-    if (samples.length) {
-        sample.value = '0';
-        selectInput();
-    }
+    if (samples.length) sample.value = '0';
+    selectInput();
     sample.addEventListener('change', selectInput);
-    stdin.addEventListener('input', () => { custom = stdin.value; sample.value = ''; changed(); });
+    const wanted=byId('case-output'), caseList=byId('case-list'), caseName=byId('case-name');
+    const remove=byId('case-remove'), message=byId('case-info');
+    const caseKey='goj-code:'+form.dataset.owner+':cases:'+
+        ['problem_id','contest_id','practice_id'].map(key=>form.elements[key]?.value||'').join(':');
+    let saved=[];
+    function renderCases(index='') {
+        caseList.replaceChildren(new Option('내 테스트 ('+saved.length+'/10)',''),
+            ...saved.map((row,i)=>new Option(row.name,String(i))));
+        caseList.value=index;
+        remove.disabled=index==='';
+    }
+    try {
+        const data=JSON.parse(sessionStorage.getItem(caseKey));
+        if (data && Date.now()-data.at<=7200000 && Array.isArray(data.cases)) saved=data.cases;
+    } catch {}
+    renderCases();
+    function persist(rows,index) {
+        try {
+            if (rows.length) sessionStorage.setItem(caseKey,JSON.stringify({at:Date.now(),cases:rows}));
+            else sessionStorage.removeItem(caseKey);
+            saved=rows;
+            renderCases(index);
+            message.textContent=index===''?'저장한 테스트를 삭제했어요.':'이 탭에 저장했어요. 마지막 변경 후 2시간까지 불러올 수 있어요.';
+        } catch { message.textContent='저장 공간을 사용할 수 없어요.'; }
+    }
+    caseName.onkeydown=e=>{ if(e.key==='Enter') { e.preventDefault();byId('case-add').click(); } };
+    caseList.onchange=()=>{
+        remove.disabled=!caseList.value;
+        const entry=saved[caseList.value];
+        if (!entry) { caseName.value=''; return; }
+        sample.value='';
+        byId('custom-output').hidden=false;
+        caseName.value=entry.name;
+        custom=stdin.value=entry.input;
+        wanted.value=entry.output;
+        changed();
+    };
+    byId('case-add').onclick=()=>{
+        const name=caseName.value.trim();
+        if (!name) {message.textContent='저장할 테스트 이름을 입력하세요.';caseName.focus();return;}
+        const output=sample.value===''?wanted.value:samples[sample.value][1];
+        if (bytes(stdin.value)>16384 || bytes(output)>16384) {
+            message.textContent='입력과 기대 출력은 각각 16 KiB까지 저장할 수 있어요.';return;
+        }
+        const rows=saved.slice();
+        const index=rows.findIndex(row=>row.name===name);
+        if (index!==-1 && String(index)!==caseList.value) {
+            message.textContent='같은 이름이 있어요. 목록에서 해당 테스트를 선택해 수정하세요.';return;
+        }
+        if (index===-1 && rows.length>=10) {message.textContent='먼저 다른 테스트를 삭제해 주세요.';return;}
+        const at=index===-1?rows.length:index;
+        rows[at]={name,input:stdin.value,output};
+        persist(rows,String(at));
+    };
+    remove.onclick=()=>{
+        if (!caseList.value) return;
+        persist(saved.filter((_,i)=>String(i)!==caseList.value),'');
+        caseName.value='';
+    };
+    wanted.oninput=changed;
+    stdin.addEventListener('input', () => {
+        if (sample.value!=='') wanted.value=samples[sample.value][1];
+        custom=stdin.value; sample.value=''; byId('custom-output').hidden=false; changed();
+    });
     const labels = {OK:'실행 완료', CE:'컴파일 오류', RE:'실행 오류', TLE:'시간 초과', MLE:'메모리 초과', SE:'실행 환경 오류'};
     const tips = {
         CE:'컴파일 메시지의 첫 번째 오류부터 살펴보세요. 선택한 언어와 문법이 맞는지도 확인해 보세요.',
@@ -117,6 +183,11 @@
     const batch=byId('batch-list'), all=byId('run-all'), metrics=byId('metrics');
     all.hidden = samples.length < 2;
     let stop=false, errorLine=null, nextRun=0;
+    const cooldownKey='goj-code:'+form.dataset.owner+':cooldown';
+    try {
+        const last=JSON.parse(sessionStorage.getItem(cooldownKey))?.at;
+        if (Number.isFinite(last) && last<=Date.now()) nextRun=last+5100;
+    } catch {}
     const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     function clearError() {
         if (errorLine) editor.removeLineClass(errorLine,'background','run-error');
@@ -131,11 +202,11 @@
         node.replaceChildren(lines.slice(0,line).join('\n')+(line?'\n':''),mark,
             lines.length>line+1?'\n'+lines.slice(line+1).join('\n'):'');
     }
-    function display(data,expected,version) {
+    function display(data,expected,version,isCustom=false) {
         clearError();
         const compare=data.status==='OK' && expected!==undefined && !data.truncated;
         const match=compare && normalize(data.stdout)===normalize(expected);
-        const verdict=compare ? (match?'예제 일치':'예제 불일치') : labels[data.status];
+        const verdict=compare ? (isCustom?'출력':'예제')+(match?' 일치':' 불일치') : labels[data.status];
         state.textContent=(revision!==version?'이전 실행 · ':'')+verdict;
         state.className=data.status==='OK' && (!compare || match)?'success':'failure';
         stdout.textContent=data.stdout||'(출력 없음)';
@@ -175,6 +246,7 @@
             headers:{'X-CSRF-Token':document.querySelector('meta[name=csrf-token]').content}});
         if (!run_id) throw Error('다시 로그인해 주세요.');
         nextRun=Date.now()+5100;
+        try {sessionStorage.setItem(cooldownKey,JSON.stringify({at:Date.now()}));} catch {}
         const deadline=Date.now()+215000;
         while(Date.now()<deadline) {
             await wait(1000);
@@ -190,7 +262,8 @@
     }
     async function start(multiple) {
         if (!validate() || run.disabled) return;
-        const cases=multiple?samples:[[stdin.value,sample.value!==''?samples[sample.value][1]:undefined]];
+        const isCustom=!multiple && sample.value==='';
+        const cases=multiple?samples:[[stdin.value,isCustom?(wanted.value||undefined):samples[sample.value][1]]];
         const version=revision;
         editor?.save();
         const body=new URLSearchParams(new FormData(form));
@@ -210,13 +283,13 @@
                 while(!stop && Date.now()<nextRun) await wait(150);
                 if (stop) break;
                 const data=await execute(body,input);
-                const verdict=display(data,expected,version);
+                const verdict=display(data,expected,version,isCustom);
                 if (!multiple) break;
                 const button=document.createElement('button');
                 button.type='button'; button.className='btn '+state.className;
                 button.textContent='예제 '+(i+1)+' · '+verdict;
                 button.onclick=()=>{
-                    sample.value=String(i); stdin.value=input;
+                    sample.value=String(i); selectInput();
                     display(data,expected,version);
                 };
                 batch.append(button);
