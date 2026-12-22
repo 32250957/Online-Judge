@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
     <meta charset="UTF-8">
-    <title>GOJ · Geumyeom Online Judge</title>
+    <title>{% if policy is defined and policy in policies %}{{ policies[policy] }} · GOJ{% elif request.url.path == '/ranking' %}대회 순위 · GOJ{% else %}GOJ · Geumyeom Online Judge{% endif %}</title>
     <script>
     try {
         for (const key of ['light', 'slim']) {
@@ -13,9 +13,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="icon" type="image/svg+xml" href="/static/goj.svg?v=3">
     <link rel="stylesheet" href="/static/goj.css?v=5">
-    {% if request.url.path.startswith("/groups") %}<link rel="stylesheet" href="/static/groups.css?v=2">{% endif %}
+    {% if request.url.path.startswith("/groups") %}<link rel="stylesheet" href="/static/groups.css?v=3">{% endif %}
     <link rel="stylesheet" href="/static/site-appearance.css?v=1">
-    <link rel="stylesheet" href="/static/community.css?v=1">
+    <link rel="stylesheet" href="/static/community.css?v=2">
     {% if request.url.path.startswith('/admin') %}<link rel="stylesheet" href="/static/goj-admin.css?v=2"><script defer src="/static/admin-workspace.js?v=1"></script>{% endif %}
     <link rel="stylesheet" href="/static/authoring.css?v=2">
     <script defer src="/static/authoring.js?v=2" data-account="{{ user.id if user else '' }}"></script>
@@ -39,7 +39,7 @@
 {% if appearance_preview %}<div class="appearance-preview-notice" role="status">디자인 미리보기 · 실제 사이트에는 아직 적용되지 않습니다.</div>{% endif %}
 {% from "partials/goj.html" import icon, bookmark, goj_mark %}
 {% set path = request.url.path.split('/')[1] %}
-{% set pages = [('', '홈', 'home'), ('problems','문제','problems'), ('submissions','채점 현황','status'), ('contests','대회','contest'), ('groups','그룹','group'), ('boards/all','게시판','board')] %}
+{% set pages = [('', '홈', 'home'), ('problems','문제','problems'), ('submissions','채점 현황','status'), ('contests','대회','contest'), ('ranking','대회 순위','ranking'), ('groups','그룹','group'), ('boards/all','게시판','board')] %}
 {% set current = {'boards':'boards/all', 'my-submissions':'submissions'}.get(path,path) %}
 {% set labels = dict(study='내 문제집',account='계정 보안',login='로그인',register='회원가입',admin='관리자',users='프로필',messages='메시지함',queue='채점 큐') %}
 <aside id="goj-menu" aria-label="주 메뉴"{% if appearance_preview %} inert{% endif %}>
@@ -77,7 +77,7 @@
 <button type="button" class="shade" data-menu{% if appearance_preview %} inert{% endif %} aria-label="메뉴 닫기"></button>
 <header{% if appearance_preview %} inert{% endif %}>
     <button type="button" class="mobile square" data-menu aria-label="메뉴 열기" aria-controls="goj-menu" aria-expanded="false">{{ icon('menu') }}</button>
-    <div class="crumb">{% for url,label,key in pages if current == url %}{{ label }}{% else %}{{ labels.get(path,'GOJ') }}{% endfor %}</div>
+    <div class="crumb">{% for url,label,key in pages if current == url %}{{ label }}{% else %}{{ policies.get(request.url.path, labels.get(path,'GOJ')) }}{% endfor %}</div>
     <div class="tools">
         {% if request.url.path != "/problems" %}<button class="quick" type="button" aria-label="문제 검색">{{ icon('find') }}<span>문제 번호 또는 제목으로 검색</span><kbd>/</kbd></button>{% endif %}
         <button type="button" class="square mode" aria-label="화면 테마 전환">{{ icon('sun') }}{{ icon('moon') }}</button>
@@ -121,12 +121,12 @@
 <footer class="site-footer">
     <span>© Geumyeom Online Judge</span>
     {% for url, name in policies.items() %}<a href="{{ url }}"{% if url == '/privacy' %} class="privacy-link"{% endif %}>{{ name }}</a>{% endfor %}
-    <a href="mailto:{{ support_email }}">운영팀 문의</a>
+    <a href="mailto:{{ support_email }}">운영팀 이메일 문의</a>
     <a href="/boards/notice">공지사항</a>
     <a href="/boards/request">문의 및 요청</a>
 </footer>
 {% endif %}
-<script src="/static/goj.js?v=6" data-account="{{ user.id if user else 'guest' }}" {% if appearance_preview %}data-preview{% endif %}></script>
+<script src="/static/goj.js?v=7" data-account="{{ user.id if user else 'guest' }}" {% if appearance_preview %}data-preview{% endif %}></script>
 <script src="/static/admin-danger-confirm.js"></script>
 <script src="/static/interactive-theme.js?v=goj3"></script>
 <script id="site-appearance-config" type="application/json">{{ dict(site_appearance, preview=appearance_preview)|tojson }}</script>

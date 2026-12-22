@@ -144,3 +144,26 @@
     .rounds [data-order] li { display:grid; grid-template-columns:1fr auto auto }
     .rounds [data-order] li span { grid-column:1/-1; grid-row:2 }
 }
+
+/* Keep the Korean date order even when the browser's locale uses month first. */
+.enroll :is(.birth-parts,#birth-date,label[for=birth-date])[hidden] { display:none }
+.enroll .birth-parts { min-width:0; padding:0; border:0; margin:15px 0 0 }
+.enroll .birth-parts legend { padding:0; margin-bottom:7px; font-size:.9rem; font-weight:500; color:var(--secondary) }
+.birth-parts > div { display:grid; grid-template-columns:1.4fr 1fr 1fr; gap:clamp(5px,2vw,14px) }
+.birth-parts label { display:flex; align-items:center; gap:5px; min-width:0 }
+.birth-parts label input { min-width:0; padding:0 3px; text-align:center; font-variant-numeric:tabular-nums }
+.auth.enroll .remember { align-items:flex-start }
+.auth.enroll .remember input { margin:3px 0 0; flex:none }
+.enroll #age-feedback { color:var(--red); font-size:.88rem }
+.recent-posts .post > span { min-width:0 }
+.recent-posts .post > span small { margin-right:10px; color:var(--violet) }
+.compact-feed .no-posts { min-height:76px }
+.compact-feed .post:only-of-type { flex:1 }
+.dashboard .compact-today { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-content:center; row-gap:16px }
+.compact-today .heading { grid-column:1/-1 }
+.compact-today .post { flex-direction:column; justify-content:center; text-align:center; gap:5px; border:0; padding:0 3px; color:var(--muted); font-size:.82rem }
+.compact-today .post + .post { border-left:1px solid var(--rule) }
+.compact-today .post b { color:var(--ink); font-size:1.2rem; overflow-wrap:anywhere }
+@media(max-width:760px) {
+    .recent-posts .post { flex-direction:column; align-items:flex-start; gap:6px }
+}

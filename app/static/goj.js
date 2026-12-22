@@ -156,16 +156,39 @@
     }
 
     const birthDate = $('#birth-date');
-    if (birthDate) {
+    const parts = $('.birth-parts');
+    if (birthDate && parts) {
+        // Keep a native, server-validated ISO date as the no-script fallback.
+        const [year, month, day] = parts.querySelectorAll('input');
+        const { min, max } = birthDate;
         const feedback = $('#age-feedback');
-        const checkAge = () => {
-            const tooYoung = birthDate.validity.rangeOverflow;
-            const message = tooYoung ? '만 14세 미만은 아래 법정대리인 가입 절차를 이용하세요.' : '';
-            birthDate.setCustomValidity(message);
+        if (birthDate.value && !year.value) {
+            [year.value, month.value, day.value] = birthDate.value.split('-');
+        }
+        function checkAge() {
+            const complete = year.value.length === 4 && month.value && day.value;
+            const iso = [year.value, month.value.padStart(2, '0'), day.value.padStart(2, '0')].join('-');
+            birthDate.value = complete ? iso : '';
+            let message = '';
+            if (complete && (!birthDate.value || iso < min || iso > parts.dataset.today)) {
+                message = '1900년 1월 1일부터 오늘 사이의 올바른 날짜를 입력하세요.';
+            } else if (complete && iso > max) {
+                message = '만 14세 미만은 아래 법정대리인 가입 절차를 이용하세요.';
+            }
+            day.setCustomValidity(message);
             feedback.textContent = message;
-            feedback.hidden = !tooYoung;
-        };
-        birthDate.addEventListener('input', checkAge);
+            feedback.hidden = !message;
+        }
+        parts.addEventListener('input', checkAge);
+        parts.addEventListener('change', checkAge);
+        window.addEventListener('pageshow', checkAge);
+        birthDate.required = false;
+        birthDate.labels[0].hidden = true;
+        birthDate.hidden = true;
+        birthDate.removeAttribute('autocomplete');
+        birthDate.removeAttribute('min');
+        birthDate.removeAttribute('max');
+        parts.hidden = parts.disabled = false;
         checkAge();
     }
 

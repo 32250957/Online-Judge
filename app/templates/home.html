@@ -92,12 +92,16 @@
             </table>
         </div>
     </section>
-    <section class="card recent-posts">
+    <section class="card recent-posts{% if board_posts|length < 3 %} compact-feed{% endif %}">
         <div class="row heading"><h2>최근 게시글</h2><a class="more" href="/boards/all">게시판 →</a></div>
-        {% for post in board_posts %}<a class="row post" href="/boards/posts/{{ post.id }}">{{ post.title }}<small>{{ display_username(post.author) }}</small></a>
+        {% for post in board_posts %}
+        <a class="row post" href="/boards/posts/{{ post.id }}">
+            <span><small>{{ BOARD_TYPES.get(post.board_type, '게시글') }}</small>{{ post.title }}</span>
+            <small>{{ display_username(post.author) }} · {{ (post.created_at|kst_time)[5:10] }}</small>
+        </a>
         {% else %}<p class="dim no-posts">{{ icon("board") }} 아직 새 게시글이 없습니다.</p>{% endfor %}
     </section>
-    <section class="card" data-home-status-counts>
+    <section class="card{% if board_posts|length < 3 %} compact-today{% endif %}" data-home-status-counts>
         <h2 class="heading">오늘의 GOJ</h2>
         <div class="row post">채점 가능 문제<b data-judgeable-problems>{{ judgeable_problem_count }}</b></div>
         <div class="row post">오늘 제출<b data-today-submissions>{{ today_submission_count }}</b></div>

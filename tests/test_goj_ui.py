@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 from fastapi.testclient import TestClient
 
-from app.models import BoardPost, Contest, Group, GroupPractice, Problem, Submission, User
+from app.models import BoardPost, Contest, Group, GroupContest, GroupPractice, Problem, Submission, User
 
 
 def test_register_confirmation_and_long_password(db, app_main, monkeypatch):
@@ -107,3 +107,73 @@ def test_worker_and_standalone_math(db, app_main):
         assert detail.count('class="formula-line"') == 2
         assert "정수 $N$을" in detail and "$0 &lt; N &lt; 10$" in detail
         assert "&lt;script&gt;" in detail
+
+
+def test_public_contest_identifiers_and_standings(db, app_main):
+    start = app_main.now() - timedelta(hours=1)
+    end = start + timedelta(hours=2)
+    db.add(User(id=1, username="teacher", password_hash="unused"))
+    db.flush()
+    db.add(Group(id=1, owner_id=1, name="class"))
+    db.flush()
+    fixtures = [
+        (7, "Public live", {}),
+        (8, "Public finished", {"end_time": start + timedelta(minutes=20)}),
+        (9, "Public upcoming", {"start_time": end, "end_time": end + timedelta(hours=1)}),
+        (10, "Hidden results", {"hide_ranking": True}),
+        (11, "Private contest", {"is_public": False}),
+        (12, "Class exam", {"is_exam_mode": True}),
+        (13, "Group contest", {}),
+    ]
+    for number, title, overrides in fixtures:
+        times = {"start_time": start, "end_time": end}
+        db.add(Contest(id=number, display_number=number + 40, title=title, description="",
+                       **{**times, **overrides}))
+    db.flush()
+    db.add(GroupContest(group_id=1, contest_id=13, title="Group contest"))
+    db.commit()
+    with TestClient(app_main.app) as client:
+        cards = client.get("/contests").text
+        assert 'href="/contests/7"' in cards and '#7 ·' in cards and '#47 ·' not in cards
+        assert 'GOJ 대회 #7' in client.get('/contests/7').text
+        assert 'href="/ranking"' in cards
+        board = client.get('/ranking').text
+        assert set(re.findall(r'href="/contests/(\d+)\?tab=ranking"', board)) == {"7", "8"}
+        assert all(title not in board for _, title, _ in fixtures[2:])
+        assert '현재 순위' in client.get('/contests/7?tab=ranking').text
+        past = client.get('/ranking', params={'phase': '종료'}).text
+        assert 'Public finished' in past and 'Public live' not in past
+
+
+def test_signup_date_fallback_guardian_consent_and_policy_navigation(db, app_main):
+    from app import signup
+
+    with TestClient(app_main.app) as client:
+        page = client.get('/register').text
+        assert 'type="date" name="birth_date"' in page and 'hidden disabled' in page
+        assert re.findall(r'autocomplete="bday-(\w+)"', page) == ['year', 'month', 'day']
+        child = client.get('/register?kind=consent').text
+        assert 'name="birth_date"' not in child and 'id="birth-year"' not in child
+        assert 'name="mail_consent" required' in child
+        assert '법정대리인 이메일 수집 및 이용에 동의합니다.' in child
+        for path, name in signup.POLICIES.items():
+            policy = client.get(path).text
+            assert f'<div class="crumb">{name}</div>' in policy
+            assert f'<title>{name} · GOJ</title>' in policy
+            assert f'mailto:{signup.CONTACT}' in policy
+            if path == '/privacy':
+                assert 'href="https://www.privacy.go.kr/"' in policy
+
+
+def test_sparse_home_feed_keeps_status_and_posts_together(db, app_main):
+    db.add(User(id=1, username="student", password_hash="unused"))
+    db.flush()
+    db.add(BoardPost(author_id=1, board_type="free", title="New post"))
+    db.commit()
+    with TestClient(app_main.app) as client:
+        home = client.get('/').text
+        assert 'compact-today' in home and 'compact-feed' in home and 'New post' in home
+        db.add_all([BoardPost(author_id=1, board_type="free", title=f"More {i}") for i in range(2)])
+        db.commit()
+        full = client.get('/').text
+        assert 'compact-today' not in full and 'compact-feed' not in full and 'More 1' in full
