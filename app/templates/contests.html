@@ -2,11 +2,13 @@
 {% block content %}
 <div class="rounds">
     <div class="page-title">
-        <h1>대회</h1>
-        {% if user and user.is_admin %}<a class="btn primary" href="/admin/contests/new">{{ icon('plus') }} 대회 개최</a>{% endif %}
+        <h1>{{ '대회 순위' if rankings_only else '대회' }}</h1>
+        {% if rankings_only %}<a href="/contests" class="more">대회 목록 →</a>
+        {% elif user and user.is_admin %}<a class="btn primary" href="/admin/contests/new">{{ icon('plus') }} 대회 개최</a>{% endif %}
     </div>
+    {% if rankings_only %}<p class="hint">공개 대회의 현재 순위와 최종 순위를 확인하세요. 순위가 동결된 대회는 동결 시점까지의 결과를 보여 줍니다.</p>{% endif %}
     <nav class="choice-tabs" aria-label="대회 진행 상태">
-        <a href="/contests" {% if not selected %}aria-current="page"{% endif %}>전체 <b>{{ contests|length }}</b></a>
+        <a href="{{ '/ranking' if rankings_only else '/contests' }}" {% if not selected %}aria-current="page"{% endif %}>전체 <b>{{ contests|length }}</b></a>
         {% for status, events in sections.items() %}
         <a href="?phase={{ status|urlencode }}" {% if selected == status %}aria-current="page"{% endif %}>{{ status }} <b>{{ events|length }}</b></a>
         {% endfor %}
@@ -16,26 +18,31 @@
         <h2>{{ {'진행 중':'진행 중인 대회','시작 전':'예정된 대회','종료':'지난 대회'}[status] }}</h2>
         {% for contest in events %}
         {% set phase = contest_phase_info(contest) %}
+        {% set destination = '/contests/' ~ contest.id ~ ('?tab=ranking' if rankings_only else '') %}
         <article class="card event-row {% if status == '진행 중' %}live-event{% endif %}">
             <div class="event-date"><small>{{ contest.start_time.strftime('%m') }}월</small><b>{{ contest.start_time.strftime('%d') }}</b></div>
             <div class="event-name">
                 <div class="round-meta"><span class="pill {{ 'green' if status == '진행 중' else '' }}">{{ status }}</span>
                     {% if not contest.is_public %}<span class="pill">비공개</span>{% endif %}
-                    #{{ contest.display_number or contest.id }} · {{ contest.problem_links|length }}문제 · {{ '배점제' if contest.score_enabled else '해결 수 기준' }}
+                    #{{ contest.id }} · {{ contest.problem_links|length }}문제 · {{ '배점제' if contest.score_enabled else '해결 수 기준' }}
                 </div>
-                <h3><a href="/contests/{{ contest.id }}">{{ contest.title }}</a></h3>
+                <h3><a href="{{ destination }}">{{ contest.title }}</a></h3>
                 <small>{{ contest_period(contest) }}</small>
             </div>
             {% if phase.remaining_seconds %}<div class="event-clock">{{ phase.time_label }} <strong>{{ format_seconds_korean(phase.remaining_seconds) }}</strong></div>{% endif %}
             <div class="event-actions">
+                {% if rankings_only %}
+                <a class="btn secondary" href="{{ destination }}">{{ '현재 순위' if status == '진행 중' else '최종 순위' }} →</a>
+                {% else %}
                 {% if user and user.is_admin %}<a href="/contests/{{ contest.id }}/manage" class="btn">관리</a>{% endif %}
-                <a class="btn {{ 'primary' if status == '진행 중' else 'secondary' }}" href="/contests/{{ contest.id }}">{{ '입장' if status == '진행 중' else '상세 보기' }} →</a>
+                <a class="btn {{ 'primary' if status == '진행 중' else 'secondary' }}" href="{{ destination }}">{{ '입장' if status == '진행 중' else '상세 보기' }} →</a>
+                {% endif %}
             </div>
         </article>
         {% endfor %}
     </section>
     {% else %}
-    <div class="card mail-empty">{{ icon('contest') }}{{ '이 상태의 대회가 없어요.' if selected else '아직 등록된 대회가 없어요.' }}</div>
+    <div class="card mail-empty">{{ icon('contest') }}{{ '이 상태의 대회가 없어요.' if selected else '아직 공개된 순위표가 없어요.' if rankings_only else '아직 등록된 대회가 없어요.' }}</div>
     {% endfor %}
 </div>
 {% endblock %}

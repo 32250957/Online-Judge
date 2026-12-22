@@ -5,7 +5,7 @@
     <img class="winter" src="/static/winter.svg" alt="">
     {% else %}{% include "partials/cubes.html" %}{% endif %}
     <div class="intro">
-        <div class="kicker"><span class="pill">{{ phase_info.status }}</span>{% if not contest.is_public %}<span class="pill">비공개</span>{% endif %}{{ '시험/평가 모드' if contest.is_exam_mode else 'GOJ 대회' }}</div>
+        <div class="kicker"><span class="pill">{{ phase_info.status }}</span>{% if not contest.is_public %}<span class="pill">비공개</span>{% endif %}{{ '시험/평가 모드' if contest.is_exam_mode else 'GOJ 대회' }}{% if not group_contest %} #{{ contest.id }}{% endif %}</div>
         <h1>{{ contest.title }}</h1>
         <p>{{ contest_period(contest) }}</p>
         <p class="countdown" id="timer" data-start="{{ contest_start_ms }}" data-end="{{ contest_end_ms }}"

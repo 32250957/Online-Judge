@@ -17,8 +17,8 @@
 .g-space .g-flex { margin-top:16px }
 .g-flex>input:not([type=checkbox]), .g-flex>select { flex:1 1 120px; min-width:0 }
 .g-flex>input[type=search] { flex:2 1 190px }
-.g-search label { flex:1; position:relative }
-.g-search .icon { position:absolute; left:14px; color:var(--muted) }
+.g-space form.g-search > label { display:flex; flex:1; position:relative; align-items:center; margin:0 }
+.g-search .icon { position:absolute; top:50%; transform:translateY(-50%); left:14px; pointer-events:none; color:var(--muted) }
 .g-search #group-search { width:100%; padding-left:43px; background:var(--ctrl) }
 .g-tabs,.g-rail { display:flex; gap:22px; border-bottom:1px solid var(--rule); overflow-x:auto; scrollbar-width:thin; position:relative }
 .g-tabs a,.g-rail a { padding:8px 0 14px; color:var(--muted); font-weight:600; font-size:.94rem; white-space:nowrap; border-bottom:2px solid transparent }

@@ -3330,8 +3330,10 @@ def policy_page(request: Request, db: Session = Depends(get_db)):
 
 
 def signup_page(request, kind="normal", **fields):
+    today = now().date()
     return templates.TemplateResponse("register.html", {
-        "request": request, "user": None, "kind": kind, "cutoff": signup.age_cutoff(now().date()), **fields,
+        "request": request, "user": None, "kind": kind, "today": today,
+        "cutoff": signup.age_cutoff(today), **fields,
     })
 
 
@@ -4339,23 +4341,31 @@ def admin_system_status(request: Request, db: Session = Depends(get_db)):
     })
 
 
+@app.get("/ranking", response_class=HTMLResponse)
 @app.get("/contests", response_class=HTMLResponse)
 def contests(request: Request, db: Session = Depends(get_db)):
     user = get_current_user(request, db)
+    rankings_only = request.url.path == "/ranking"
     group_contest_ids = {row[0] for row in db.query(GroupContest.contest_id).filter(GroupContest.contest_id.isnot(None)).all()}
     query = db.query(Contest)
-    if not (user and user.is_admin):
+    if rankings_only:
+        # The public index always uses guest permissions, even for administrators.
+        query = query.filter(Contest.is_public.is_(True), Contest.is_exam_mode.is_(False),
+                             Contest.start_time <= now(), Contest.hide_ranking.is_(False))
+    elif not (user and user.is_admin):
         query = query.filter(Contest.is_public.is_(True))
     if group_contest_ids:
         query = query.filter(~Contest.id.in_(group_contest_ids))
     events = query.options(selectinload(Contest.problem_links)).order_by(Contest.start_time.desc(), Contest.id.desc()).all()
-    groups = {"진행 중": [], "시작 전": [], "종료": []}
+    groups = {"진행 중": [], "종료": []} if rankings_only else {"진행 중": [], "시작 전": [], "종료": []}
     for event in events:
         groups[contest_status(event)].append(event)
-    groups["시작 전"].reverse()
+    if not rankings_only:
+        groups["시작 전"].reverse()
     selected = request.query_params.get("phase", "")
     return templates.TemplateResponse("contests.html", {
         "request": request, "user": user, "contests": events, "sections": groups,
+        "rankings_only": rankings_only,
         "selected": selected if selected in groups else "", "contest_status": contest_status,
     })
 
