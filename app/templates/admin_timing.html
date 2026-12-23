@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% macro ms(value) -%}{{ "{:,} ms".format(value) if value is not none else '—' }}{%- endmacro %}
+{% block content %}
+<div class="st-board">
+    <div class="st-heading">
+        <h1>채점 성능 분석</h1>
+        {% if item %}<a class="btn" href="/admin/timing?submission={{ item.sid }}">제출 #{{ item.sid }} 채점 이력</a>
+        {% else %}<a class="btn" href="/admin/judge-queue">채점 큐 →</a>{% endif %}
+    </div>
+{% if item %}
+    <section class="card">
+        <div class="st-heading">
+            <h2><a href="/submissions/{{ item.sid }}">제출 #{{ item.sid }}</a> · {{ language_label(item.language) }}</h2>
+            <span class="pill {{ item.result }}">{{ result_label(item.result) }}</span>
+        </div>
+        <div class="st-stats">
+            <div>실행한 테스트<strong>{{ item.executed }} / {{ item.count }}</strong></div>
+            <div>최대 CPU<strong>{{ ms(item.peak) }}</strong></div>
+            <div>누적 CPU<strong>{{ ms(item.cpu) if item.peak is not none else '—' }}</strong></div>
+            <div>누적 경과<strong>{{ ms(item.wall) if item.peak is not none else '—' }}</strong></div>
+            <div>최대 메모리<strong>{{ "{:,} KB".format(item.memory) if item.memory is not none else '—' }}</strong></div>
+        </div>
+        <p class="hint">{{ item.worker }} · 작업 #{{ item.job }} · {{ item.finished|kst_time }}</p>
+    </section>
+    <section class="card st-panel">
+        <div class="st-summary"><strong>테스트별 측정값</strong><span>CPU 제한 {{ cpu_limit }}초 · 경과 상한 {{ wall_limit }}초</span></div>
+        <div class="timing-table timing-cases" tabindex="0" role="region" aria-label="테스트별 측정값">
+        <table>
+            <thead><tr><th>테스트</th><th>결과</th><th>CPU 제한 사용률</th><th>CPU 시간</th><th>경과 시간</th><th>메모리</th></tr></thead>
+            <tbody>{% for n, sample in samples %}
+                {% set result=item.result if n == item.executed else 'AC' %}
+                <tr><td>#{{ n }}</td><td><span class="pill {{ result }}">{{ result_label(result) }}</span></td>
+                {% if sample %}
+                {% set percent=sample[0] / (cpu_limit * 10) %}
+                <td data-label="CPU 제한 사용률"><meter min="0" max="100" value="{{ [100,percent]|min }}" aria-label="CPU 제한 사용률"></meter> {{ "%.1f"|format(percent) }}%</td>
+                <td data-label="CPU">{{ ms(sample[0]) }}</td><td data-label="경과">{{ ms(sample[1]) }}</td><td data-label="메모리">{{ "{:,} KB".format(sample[2]) }}</td>
+                {% else %}<td colspan="4">측정 전 실행 중단</td>{% endif %}</tr>
+            {% endfor %}</tbody>
+        </table>
+        </div>
+        {% if case_pages>1 %}<nav class="st-pages" aria-label="테스트 목록">
+            {% if page>1 %}<a href="?job={{ item.job }}&amp;page={{ page-1 }}">이전</a>{% endif %}
+            {{ page }} / {{ case_pages }}
+            {% if page<case_pages %}<a href="?job={{ item.job }}&amp;page={{ page+1 }}">다음</a>{% endif %}
+        </nav>{% endif %}
+    </section>
+{% else %}
+    <section class="card st-panel">
+        <form class="st-query">
+            <label>문제 번호<input name="problem" inputmode="numeric" placeholder="전체 문제" value="{{ pid or '' }}"></label>
+            <label>제출 번호<input name="submission" inputmode="numeric" placeholder="전체 제출" value="{{ sid or '' }}"></label>
+            <label>언어<select name="lang"><option value="">전체 언어</option>
+            {% for key in languages %}<option value="{{ key }}" {% if key == lang %}selected{% endif %}>{{ language_label(key) }}</option>{% endfor %}
+            </select></label>
+            <div class="st-actions"><button class="primary">조회</button><a href="/admin/timing">초기화</a></div>
+        </form>
+        <div class="st-stats timing-stats">
+            <div>최근 측정 작업<strong>{{ rows|length }}건</strong></div>
+            <div>정답<strong>{{ accepted }}건</strong></div>
+            <div>시간 초과<strong>{{ timeouts }}건</strong></div>
+            <div>정답 제출의 최대 CPU 중앙값<strong>{{ ms(median_peak) }}</strong></div>
+        </div>
+        <div class="st-summary">CPU 측정 기록이 있는 최근 100건까지 표시합니다. 재채점은 별도 작업으로 집계합니다.</div>
+        {% if rows %}
+        <div class="timing-table timing-jobs" role="region" aria-label="채점 작업" tabindex="0">
+        <table>
+            <thead><tr><th>제출 / 문제</th><th>워커 / 언어</th><th>결과</th><th>최대 CPU</th><th>누적 CPU</th><th>누적 경과</th><th>테스트</th></tr></thead>
+            <tbody>{% for row in rows %}
+                <tr><td><a href="?submission={{ row.sid }}">#{{ row.sid }}</a> · {{ row.pid }}<small>{{ row.finished|kst_time }}</small></td>
+                <td>{{ row.worker }}<small>{{ language_label(row.language) }} · {{ '재채점' if row.kind == 'rejudge' else '채점' }}</small></td>
+                <td><span class="pill {{ row.result }}">{{ result_label(row.result) }}</span></td>
+                <td data-label="최대 CPU">{{ ms(row.peak) }}</td><td data-label="누적 CPU">{{ ms(row.cpu) if row.peak is not none else '—' }}</td><td data-label="누적 경과">{{ ms(row.wall) if row.peak is not none else '—' }}</td>
+                <td data-label="테스트 상세"><a href="?job={{ row.job }}" aria-label="작업 {{ row.job }} 테스트 상세">{{ row.executed }} / {{ row.count }} →</a></td></tr>
+            {% endfor %}</tbody>
+        </table>
+        </div>
+        {% else %}<p class="st-empty">조건에 맞는 CPU 측정 기록이 없습니다.</p>{% endif %}
+    </section>
+{% endif %}
+</div>
+{% endblock %}

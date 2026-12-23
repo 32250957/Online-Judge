@@ -17,7 +17,7 @@
     <link rel="stylesheet" href="/static/site-appearance.css?v=1">
     <link rel="stylesheet" href="/static/community.css?v=3">
     {% if request.url.path.startswith('/admin') %}<link rel="stylesheet" href="/static/goj-admin.css?v=2"><script defer src="/static/admin-workspace.js?v=1"></script>{% endif %}
-    {% if request.url.path.startswith(('/submissions','/my-submissions','/groups')) %}<link rel="stylesheet" href="/static/learning.css?v=1">{% endif %}
+    {% if request.url.path.startswith(('/submissions','/my-submissions','/groups','/admin/timing')) %}<link rel="stylesheet" href="/static/learning.css?v=2">{% endif %}
     <link rel="stylesheet" href="/static/authoring.css?v=2">
     <script defer src="/static/authoring.js?v=2" data-account="{{ user.id if user else '' }}"></script>
     <script>

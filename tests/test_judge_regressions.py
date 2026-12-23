@@ -64,7 +64,7 @@ def test_isolate_uses_trusted_metadata_and_distinguishes_oom(tmp_path, monkeypat
     def sandbox(args, data, timeout, **kwargs):
         assert "--cg" in args
         assert data == b"4"
-        metadata.write_text("status:SG\ncg-oom-killed:1\ntime-wall:0.017\ncg-mem:8192\n")
+        metadata.write_text("status:SG\ncg-oom-killed:1\ntime:0.006\ntime-wall:0.017\ncg-mem:8192\n")
         return subprocess.CompletedProcess(args, 1, b"", b"sandbox diagnostic")
 
     monkeypatch.setattr(judge_isolate, "bounded_run", sandbox)
@@ -72,7 +72,8 @@ def test_isolate_uses_trusted_metadata_and_distinguishes_oom(tmp_path, monkeypat
     assert result.oom_killed
     assert not result.timed_out
     assert result.memory_kb == 8192
-    assert result.runtime_ms == 17
+    assert result.runtime_ms == 6
+    assert result.wall_ms == 17
 
 
 def test_classroom_batch_sizes(monkeypatch, capsys):
@@ -89,3 +90,69 @@ def test_classroom_batch_sizes(monkeypatch, capsys):
     tool.main()
     assert calls == [("isolate", n, 1, 20) for n in (10, 30, 50)]
     assert "25.00" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("cpu,wall,status,expected", [
+    ("0.500", "1.800", "", "AC"), ("1.001", "1.100", "", "TLE"),
+    ("0.010", "5.010", "", "TLE"), ("0.010", "4.999", "TO", "TLE"),
+    ("1.000", "1.001", "", "AC"),
+])
+def test_separate_clocks(tmp_path, monkeypatch, cpu, wall, status, expected):
+    from app import judge_isolate
+    path = tmp_path / "meta"
+
+    def sandbox(args, data, timeout, **kwargs):
+        assert "--time=1" in args and "--wall-time=5" in args and timeout == 20
+        path.write_text(f"time:{cpu}\ntime-wall:{wall}\nstatus:{status}\ncg-mem:20\n")
+        return subprocess.CompletedProcess(args, 0, b"ok", b"")
+
+    monkeypatch.setattr(judge_isolate, "bounded_run", sandbox)
+    samples = []
+    def run(_):
+        return judge_isolate._run(["isolate"], path, ["x"], b"", 1, 512, [])
+    result, _, total, kb = judge._judge_tests([("", "ok")] * 3, run, 1, samples)
+    assert result == expected
+    count = 3 if result == "AC" else 1
+    assert samples == [(round(float(cpu)*1000), round(float(wall)*1000), 20)] * count
+    assert total == samples[0][0] * count and kb == 20
+
+
+def test_missing_cpu_is_system_failure_and_compile_keeps_wall_cap(tmp_path, monkeypatch):
+    from app import judge_isolate
+    path = tmp_path / "meta"
+
+    def sandbox(args, data, timeout, **kwargs):
+        assert not any(s.startswith("--time=") for s in args)
+        assert "--wall-time=90" in args and timeout == 105
+        path.write_text("time-wall:0.030\ncg-mem:1024\n")
+        return subprocess.CompletedProcess(args, 0, b"", b"")
+
+    monkeypatch.setattr(judge_isolate, "bounded_run", sandbox)
+    assert judge_isolate._run(["isolate"], path, ["cc"], b"", 90, 512, [], compiling=True).phase == "system"
+
+
+@pytest.mark.skipif(os.getenv("OJ_TEST_ISOLATE") != "1", reason="Requires Isolate")
+def test_native_waiting_and_wall_guard():
+    samples = []
+    result = judge.judge_cases([("", "ok")], "import time; time.sleep(1.2); print('ok')",
+                               "python", 1, 512, measurements=samples)
+    assert result[0] == "AC", result
+    assert samples[0][0] < 1000 < samples[0][1]
+    assert judge.run_custom("python", "import time; time.sleep(30)", "", 1, 512)[0] == "TLE"
+
+
+def test_repeat_benchmark_keeps_workload_fixed(monkeypatch, capsys):
+    from tools import benchmark_judge as tool
+    runs = []
+    def measured(cases, code, language, seconds, memory, *, measurements):
+        runs.append((cases, code, language, os.environ["OJ_ISOLATE_BOX_ID"]))
+        measurements.extend([(6, 25, 120), (2, 12, 75)])
+        return "AC", "", 8, 120
+    monkeypatch.setenv("OJ_ISOLATE_BOX_ID", "19")
+    monkeypatch.setattr(tool, "judge_cases", measured)
+    monkeypatch.setattr(sys, "argv", ["benchmark", "--repeat", "3", "--language", "java", "--cases", "2"])
+    tool.main()
+    assert runs == [([("1\n", "2\n"), ("2\n", "3\n")], tool.PROGRAMS["java"], "java", "20")] * 3
+    assert os.environ["OJ_ISOLATE_BOX_ID"] == "19"
+    output = capsys.readouterr().out
+    assert "peak CPU (ms): first=6" in output and "total wall (ms): first=37" in output

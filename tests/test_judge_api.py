@@ -231,3 +231,104 @@ def test_reference_uses_real_cases_and_is_not_a_submission(api, db):
     check = db.query(CodeRun).filter_by(run_id=run_id).one()
     assert check.status == 'WA' and check.stderr == '2번 테스트' and check.code == ''
     assert db.query(Submission).count() == db.query(JudgeJob).count() == 1
+
+
+def test_measurements_rejudge_and_access(api, app_main, db, monkeypatch):
+    import json
+    job = claim(api)
+    timing = dict(count=2, cases=[[5, 345, 13], [7, 19, 10]], cpu_limit=5, wall_limit=17)
+    data = dict(result(job), timing=timing)
+    for changes in (dict(runtime_ms=9), dict(memory_kb=14), dict(timing={**timing, "count": 3}),
+                    dict(timing={**timing, "cases": [[-1, 1, 3], [13, 0, 13]]})):
+        assert api.post("/v1/result", json={**data, **changes}).status_code == 422
+    assert api.post("/v1/result", json=data).is_success
+    sub = db.query(Submission).one()
+    assert (sub.runtime_ms, sub.cpu_peak_ms) == (12, 7)
+    path = f"/submissions/{sub.id}"
+    report = f"/admin/timing?job={job['job_id']}"
+    with TestClient(app_main.app) as client:
+        assert "CPU 최대" in client.get("/submissions").text
+        assert "누적 CPU 시간" in client.get(path).text
+        payload = client.get("/api" + path + "/status").json()
+        assert payload["cpu_peak_ms"] == 7 and "cases" not in payload and "timing" not in payload
+        assert client.get(report, follow_redirects=False).status_code != 200
+        monkeypatch.setattr(app_main, "get_current_user", lambda req, session: session.query(User).first())
+        assert client.get(report).status_code == 403
+        sub.user.is_admin = True
+        db.commit()
+        assert "345 ms" in client.get(report).text
+        assert "364 ms" in client.get("/admin/timing?lang=python").text
+        assert "364 ms" not in client.get("/admin/timing?lang=java").text
+        assert client.get("/admin/timing?job=-1").status_code == 400
+        app_main.rejudge_submission(sub, db)
+        db.commit()
+        assert sub.cpu_peak_ms is None
+        rejudge = claim(api)
+        assert api.post("/v1/result", json=data).status_code == 409
+        assert api.post("/v1/result", json=result(rejudge)).is_success
+        db.refresh(sub)
+        assert sub.cpu_peak_ms is None and sub.runtime_ms == 12
+        assert "경과 시간 합계" in client.get(path).text
+        assert json.loads(db.get(JudgeJob, job['job_id']).timing_json)['cases'] == timing['cases']
+
+
+def test_worker_transports_cpu_metrics(api, db, monkeypatch):
+    from app.judge_process import TestRun
+    from contextlib import contextmanager
+
+    @contextmanager
+    def fake_box(*a):
+        yield lambda data: TestRun(0, stdout=data, runtime_ms=4, memory_kb=8, wall_ms=90)
+
+    class Transport:
+        def post(self, endpoint, **body):
+            resp = api.post("/v1/" + endpoint, json=dict(worker="w", **body))
+            assert resp.is_success, resp.text
+            return resp.json()
+
+    monkeypatch.setattr("app.judge.isolate_submission", fake_box)
+    assert worker.judge_one(Transport(), ["judge"])
+    sub = db.query(Submission).one()
+    assert (sub.result, sub.runtime_ms, sub.cpu_peak_ms, sub.memory_kb) == ("AC", 8, 4, 8)
+
+
+def test_previous_cpu_comparison_excludes_legacy_other_language_and_other_users(api, db):
+    from app.timing import previous_accepted
+    user = db.query(User).one()
+    problem = db.query(Problem).one()
+
+    def attempt(lang, peak):
+        sub = Submission(user_id=user.id, problem_id=problem.id, language=lang, code="x",
+                         result="AC", judge_status="DONE", runtime_ms=60, cpu_peak_ms=peak)
+        db.add(sub)
+        db.flush()
+        return sub
+
+    first = attempt("python", 0)
+    attempt("python", None)
+    attempt("c", 9)
+    current = attempt("python", 10)
+    assert previous_accepted(db, None, current) is None
+    assert previous_accepted(db, User(id=user.id+1), current) is None
+    assert previous_accepted(db, user, current).id == first.id
+
+
+def test_timing_at_case_limit_and_partial_failure(api, db, app_main):
+    job = claim(api)
+    data = dict(result(job), runtime_ms=0, timing=dict(count=10000, cases=[[0, 34567, 13]]*10000,
+                                                       cpu_limit=20, wall_limit=62))
+    assert api.post("/v1/result", json=data).is_success
+    sub = db.query(Submission).one()
+    assert sub.cpu_peak_ms == 0
+    from app.timing import report
+    last = report(db, {"job": str(job["job_id"]), "page": "100"})
+    assert last["samples"][-1][0] == 10000 and len(last["samples"]) == 100
+    app_main.rejudge_submission(sub, db)
+    db.commit()
+    job = claim(api)
+    data = dict(result(job), result="RE", timing=dict(count=5, cases=[[12, 17, 13], None],
+                                                     cpu_limit=5, wall_limit=17))
+    assert api.post("/v1/result", json=data).is_success
+    db.refresh(sub)
+    assert sub.cpu_peak_ms == 12
+    assert len(report(db, {"submission": str(sub.id)})["rows"]) == 2

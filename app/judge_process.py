@@ -19,6 +19,7 @@ class TestRun(NamedTuple):
     timed_out: bool = False
     oom_killed: bool = False
     phase: str = "run"
+    wall_ms: int | None = None
 
 
 class JudgePreparationError(Exception):

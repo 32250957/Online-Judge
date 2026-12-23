@@ -93,3 +93,35 @@
     .learn-mark label {grid-column:1/-1}
     .learn .learn-plot small,.learn-bars span {font-size:.67rem}
 }
+
+/* Timing reports share the submission board's spacing and theme. */
+.st-list .time-basis {display:block;font-size:.73rem;line-height:1.5}
+.st-board .timing-stats {padding-inline:var(--pad);border:0;margin:0;background:var(--card)}
+.st-board .timing-table {max-width:100%;overflow-x:auto}
+.st-board .timing-table table {width:100%;margin:0;table-layout:auto;white-space:nowrap}
+.st-board .timing-table :is(th,td) {text-align:right;padding:13px 16px;font-variant-numeric:tabular-nums}
+.st-board .timing-table :is(th,td):nth-child(-n+2) {text-align:left}
+.st-board .timing-table small {display:block;color:var(--muted);margin-top:4px}
+.st-board .timing-table a,.st-board .timing-compare a {color:var(--violet);font-weight:600}
+.st-board .timing-table a:hover,.st-board .timing-compare a:hover {text-decoration:underline}
+.st-board .timing-table meter {vertical-align:middle;width:6rem;margin-right:6px}
+.st-board .timing-compare {display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;background:var(--on);padding:14px 16px;border-radius:12px;font-size:.9rem}
+.st-board .timing-compare span {font-variant-numeric:tabular-nums}
+
+@container (max-width:800px) {
+    .st-board .timing-table :is(table,tbody) {display:block}
+    .st-board .timing-table thead {display:none}
+    .st-board .timing-table tr {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;gap:12px 6px;border-top:1px solid var(--rule);padding:16px var(--pad)}
+    .st-board .timing-table table tr>td {padding:0;border:0;text-align:left;overflow-wrap:anywhere;white-space:normal;font-size:.85rem}
+    .st-board .timing-table td[data-label]::before {content:attr(data-label);display:block;color:var(--muted);font-size:.76rem;margin-bottom:4px}
+    .st-board .timing-table td:first-child {grid-column:span 2}
+    .st-board .timing-table .pill {min-width:0;font-size:.75rem;padding:4px 7px}
+    .st-board .timing-jobs td:nth-child(2) {grid-area:2/1/3/3}
+    .st-board .timing-jobs td:last-child {grid-area:2/3}
+    .st-board .timing-cases td:nth-child(3) {grid-column:1/-1}
+    .st-board .timing-cases meter {width:70%}
+    .st-board .timing-stats>div:last-child {grid-column:1/-1}
+}
+@container (max-width:550px) {
+    .st-board .timing-stats>div:nth-child(3),.st-board .st-query:has([name="submission"]) label:nth-child(3) {grid-column:1/-1}
+}

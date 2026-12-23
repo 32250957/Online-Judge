@@ -18,7 +18,9 @@
             {% else %}비공개 문제{% endif %}{% if s.practice_id %} <small>연습</small>{% endif %}</td>
             <td><a href="/submissions/{{ s.id }}" class="pill {{ code }}">{{ result_label(code) }}</a></td>
             <td>{{ language_label(s.language) }}</td>
-            <td>{{ '{:,} ms'.format(s.runtime_ms or 0) if s.runtime_ms or code=='AC' else '—' }}</td>
+            <td>{% if s.cpu_peak_ms is not none %}{{ '{:,} ms'.format(s.cpu_peak_ms) }}<small class="time-basis">CPU 최대</small>
+                {% elif s.runtime_ms or code=='AC' %}{{ '{:,} ms'.format(s.runtime_ms or 0) }}<small class="time-basis">경과 합계</small>
+                {% else %}—{% endif %}</td>
             <td>{{ '{:,} KB'.format(s.memory_kb) if s.memory_kb else '—' }}</td>
             <td><time title="{{ date }}">{{ date[11:19] }} <small>{{ date[:10] }}</small></time></td>
         </tr>

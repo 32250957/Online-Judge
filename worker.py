@@ -10,6 +10,7 @@ import time
 from urllib.parse import urlsplit
 
 from app.judge import judge_cases, run_custom
+from app.judge_isolate import wall_limit_seconds
 
 LOG = logging.getLogger("oj-worker")
 STOP = threading.Event()
@@ -67,7 +68,7 @@ def renew(client, identity, finished, obsolete):
 
 
 def judge_one(client, kinds):
-    job = client.post("claim", kinds=kinds)
+    job = client.post("claim", kinds=kinds, timing_version=1)
     if job is None:
         return False
     if "run_id" in job:
@@ -94,16 +95,23 @@ def judge_one(client, kinds):
     thread.start()
     try:
         try:
-            verdict, detail, ms, kb = judge_cases(**job)
+            samples = []
+            verdict, detail, ms, kb = judge_cases(**job, measurements=samples)
         except Exception:
             LOG.exception("Execution error for job %s", identity["job_id"])
             verdict, detail, ms, kb = "SE", "채점 워커 내부 오류", 0, 0
+        if verdict == "SE":
+            ms, kb = 0, 0
+        timing = None
+        if samples and verdict not in {"CE", "SE"} and identity["job_id"] > 0:
+            timing = dict(cases=samples, count=len(job["cases"]), cpu_limit=job["time_limit"],
+                          wall_limit=wall_limit_seconds(job["time_limit"]))
         for attempt in range(4):
             if obsolete.is_set():
                 return True
             try:
                 client.post("result", **identity, result=verdict, detail=detail[:16000],
-                            runtime_ms=ms, memory_kb=kb)
+                            runtime_ms=ms, memory_kb=kb, timing=timing)
                 return True
             except Obsolete:
                 return True
