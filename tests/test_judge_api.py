@@ -332,3 +332,46 @@ def test_timing_at_case_limit_and_partial_failure(api, db, app_main):
     db.refresh(sub)
     assert sub.cpu_peak_ms == 12
     assert len(report(db, {"submission": str(sub.id)})["rows"]) == 2
+
+
+def test_timing_history_survives_backup_and_legacy_import(api, app_main, db):
+    if db.bind.dialect.name != "postgresql":
+        pytest.skip("Restore uses PostgreSQL sequences and TRUNCATE")
+    import io
+    import json
+    import zipfile
+    from app.timing import report
+
+    Path("uploads").mkdir(exist_ok=True)
+    first = claim(api)
+    assert api.post("/v1/result", json=result(first)).is_success
+    sub = db.query(Submission).one()
+    app_main.rejudge_submission(sub, db)
+    db.commit()
+    second = claim(api)
+    timing = dict(count=2, cases=[[5, 9, 12], [7, 14, 13]], cpu_limit=5, wall_limit=17)
+    assert api.post("/v1/result", json=dict(result(second), timing=timing)).is_success
+
+    backup = app_main.build_backup_zip(db)
+    db.rollback()
+    app_main.restore_backup_zip(db, backup)
+    assert db.query(Submission).one().cpu_peak_ms == 7
+    assert report(db, {"job": str(second["job_id"])})["item"]["wall"] == 23
+    assert db.get(JudgeJob, first["job_id"]).timing_json is None
+
+    legacy = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(backup)) as source, zipfile.ZipFile(legacy, "w") as archive:
+        for name in source.namelist():
+            content = source.read(name)
+            if name in {"db/submissions.json", "db/judge_jobs.json"}:
+                rows = json.loads(content)
+                for row in rows:
+                    row.pop("timing_json", None)
+                    row.pop("cpu_peak_ms", None)
+                content = json.dumps(rows)
+            archive.writestr(name, content)
+    db.rollback()
+    app_main.restore_backup_zip(db, legacy.getvalue())
+    old = db.query(Submission).one()
+    assert old.runtime_ms == 12 and old.cpu_peak_ms is None
+    assert report(db, {})["rows"] == []
