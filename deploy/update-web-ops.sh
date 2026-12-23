@@ -58,10 +58,10 @@ web_files=(
     app/templates/{base,messages,home,index,problem,submission,submissions}.html
     app/templates/{login,policy,guardians,register,change_password,admin_users,board_list}.html
     app/templates/{admin_algorithm_tags,admin_backups,admin_diagnostics,admin_profile_assets,admin_ratings,admin_security,problem_form}.html
-    app/templates/{admin,admin_problems,admin_audit_logs,contest_form}.html
+    app/templates/{admin_timing,admin,admin_problems,admin_audit_logs,contest_form}.html
     app/templates/{assessment,growth,classroom,study,account,board_post,group_board_post,admin_notifications}.html
     app/{assessment,status_board,class_actions,event_ops,visitors,accounts,profiles,calendar_kst,problem_data,contest_scores,contests,permissions,practice_board,notifications,grading}.py
-    app/{authoring,classroom,judge_api,trials,main,models,schema,signup}.py tools/oj_ops.py
+    app/{timing,queue,authoring,classroom,judge_api,trials,main,models,schema,signup}.py tools/oj_ops.py
 )
 for f in "${web_files[@]}"; do
     replace "$f" "/opt/oj/web/$f" 644

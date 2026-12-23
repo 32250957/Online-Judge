@@ -16,12 +16,23 @@
     <div class="st-stats">
         <div>사용자<strong>{{ display_username(submission.user) }}</strong></div>
         <div>언어<strong>{{ language_label(submission.language) }}</strong></div>
-        <div>실행 시간<strong><span id="runtime-ms">{{ submission.runtime_ms or 0 }}</span> ms</strong></div>
+        {% set cpu = submission.cpu_peak_ms is not none %}
+        <div id="peak-block" {% if not cpu %}hidden{% endif %}>최대 CPU 시간<strong id="peak-ms">{{ '{:,} ms'.format(submission.cpu_peak_ms) if cpu else '—' }}</strong></div>
+        <div><span id="runtime-label">{{ '누적 CPU 시간' if cpu else ('경과 시간 합계' if submission.runtime_ms or code == 'AC' else '실행 시간') }}</span>
+            <strong id="runtime-ms">{{ '{:,} ms'.format(submission.runtime_ms) if cpu or submission.runtime_ms or code == 'AC' else '—' }}</strong></div>
         <div>메모리<strong><span id="memory-kb">{{ "{:,}".format(submission.memory_kb or 0) }}</span> KB</strong></div>
         <div>제출 시각<strong>{{ submission.created_at|kst_time }}</strong></div>
     </div>
+    {% if previous %}
+    <div class="timing-compare">
+        <a href="/submissions/{{ previous.id }}">같은 언어의 이전 정답 #{{ previous.id }}</a>
+        <span>최대 CPU {{ "{:,}".format(previous.cpu_peak_ms) }} → {{ "{:,}".format(submission.cpu_peak_ms) }} ms</span>
+        <span>최대 메모리 {{ "{:,}".format(previous.memory_kb) }} → {{ "{:,}".format(submission.memory_kb) }} KB</span>
+    </div>
+    {% endif %}
     <p class="hint">코드 공개 설정 · {% if submission.contest_id %}대회 제출 비공개{% elif submission.problem.force_private_submission %}문제 강제 비공개{% else %}{{ visibility_label(submission.visibility) }}{% endif %}</p>
 {% if user and user.is_admin %}
+<a class="btn" href="/admin/timing?submission={{ submission.id }}">테스트별 성능 · 재채점 이력</a>
 <form action="/admin/submissions/{{ submission.id }}/rejudge" method="post" class="inline-actions" onsubmit="return confirmDanger(this, '재채점하겠습니다', '이 제출을 재채점 큐에 넣습니다.');">
     <button type="submit">이 제출 재채점</button>
 </form>
@@ -33,7 +44,7 @@
 {% if detail_message_visible %}
 <section class="card st-block">
     <h3>상세 채점 메시지</h3>
-    <pre id="submission-detail">{{ submission.detail }}</pre>
+    <pre id="submission-detail">{{ submission.detail or '상세 메시지가 없습니다.' }}</pre>
 </section>
 {% endif %}
 <section class="card st-block">
@@ -58,7 +69,15 @@ function applySubmissionStatus(data) {
     const resultEl = document.getElementById("judge-result");
     resultEl.textContent = data.verdict_label;
     resultEl.className = 'pill ' + data.verdict;
-    document.getElementById("runtime-ms").textContent = data.runtime_ms ?? 0;
+    const cpu = data.cpu_peak_ms != null;
+    const measured = cpu || data.runtime_ms || data.verdict === 'AC';
+    document.getElementById("peak-block").hidden = !cpu;
+    if (cpu) document.getElementById("peak-ms").textContent = data.cpu_peak_ms.toLocaleString('ko-KR') + ' ms';
+    document.getElementById("runtime-label").textContent = cpu ? '누적 CPU 시간' : measured ? '경과 시간 합계' : '실행 시간';
+    document.getElementById("runtime-ms").textContent = measured ? data.runtime_ms.toLocaleString('ko-KR') + ' ms' : '—';
+    {% if user and user.id == submission.user_id %}
+    if (data.done && data.verdict === 'AC' && cpu) window.location.reload();
+    {% endif %}
     document.getElementById("memory-kb").textContent = (data.memory_kb ?? 0).toLocaleString('ko-KR');
     const detailEl = document.getElementById("submission-detail");
     if (detailEl && data.detail) detailEl.textContent = data.detail;

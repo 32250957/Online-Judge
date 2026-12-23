@@ -1,5 +1,5 @@
 <nav class="admin-nav" aria-label="관리자 메뉴">
-    {% for route, label in [('', '개요'), ('/problems', '문제 관리'), ('/users', '회원 관리'), ('/guardians', '보호자 동의'), ('/judge-queue', '채점 큐'), ('/appearance', '사이트 디자인'), ('/audit-logs', '운영 로그'), ('/backups', '백업')] %}
+    {% for route, label in [('', '개요'), ('/problems', '문제 관리'), ('/users', '회원 관리'), ('/guardians', '보호자 동의'), ('/judge-queue', '채점 큐'), ('/timing', '성능 분석'), ('/appearance', '사이트 디자인'), ('/audit-logs', '운영 로그'), ('/backups', '백업')] %}
     <a href="/admin{{ route }}"{% if request.url.path == '/admin' ~ route or (route and request.url.path.startswith('/admin' ~ route ~ '/')) %} aria-current="page"{% endif %}>{{ label }}</a>
     {% endfor %}
 </nav>

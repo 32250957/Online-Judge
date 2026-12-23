@@ -40,7 +40,7 @@ from app.models import (
 )
 from app.security import hash_password, password_hash_needs_upgrade, verify_password
 from app.models import PracticeMark, CodeRun, SiteAppearance, SignupChallenge, StudyEntry
-from app import assessment, status_board, signup, authoring, trials, classroom, class_actions, event_ops
+from app import assessment, timing, status_board, signup, authoring, trials, classroom, class_actions, event_ops
 from tools.oj_ops import latest_automatic
 from sqlalchemy.exc import IntegrityError
 from app.site_appearance import (
@@ -2038,7 +2038,9 @@ def submission_detail(submission_id: int, request: Request, db: Session = Depend
         create_message(db, submission.user_id, "제출 코드 열람 알림", f"{user.username}님이 제출 #{submission.id} 코드를 확인했습니다.", "code_view", related_submission_id=submission.id)
         db.commit()
     detail_message_visible = can_view_submission_detail_message(user, submission)
-    return templates.TemplateResponse("submission.html", {"request": request, "user": user, "submission": submission, "contest_link": contest_link, "code_visible": code_visible, "snippet": authoring.Renderer().block_code(submission.code, submission.language) if code_visible else None, "exam": bool(exam_lock), "detail_message_visible": detail_message_visible, "visibility_label": visibility_label})
+    return templates.TemplateResponse("submission.html", {"request": request, "user": user, "submission": submission, "contest_link": contest_link, "code_visible": code_visible, "snippet": authoring.Renderer().block_code(submission.code, submission.language) if code_visible else None, "exam": bool(exam_lock),
+        "previous": timing.previous_accepted(db, user, submission),
+        "detail_message_visible": detail_message_visible, "visibility_label": visibility_label})
 
 
 def requeue_stuck_judging_submissions(db: Session, minutes: int = 10, actor: str = "system") -> int:
@@ -2112,6 +2114,7 @@ def submission_status_payload(submission: Submission, detail_visible: bool = Fal
         "verdict_label": result_label(code),
         "result": submission.result,
         "runtime_ms": submission.runtime_ms,
+        "cpu_peak_ms": submission.cpu_peak_ms,
         "memory_kb": submission.memory_kb,
         "detail": submission.detail if detail_visible else "",
         "done": submission.judge_status in {"DONE", "FAILED"},
@@ -2886,6 +2889,9 @@ def collect_system_checks(db: Session) -> dict:
 def serialize_model_rows(db: Session, model):
     rows = []
     query = db.query(model)
+    if model is JudgeJob:
+        from sqlalchemy.orm import undefer
+        query = query.options(undefer(JudgeJob.timing_json))
     if model is JudgeLog:
         # Restoring liveness would make stopped workers look online.
         query = query.filter(JudgeLog.event != "heartbeat")
@@ -3079,6 +3085,14 @@ def restore_backup_zip(db: Session, backup_bytes: bytes, *, progress=None) -> No
             raise
         db.expire_all()
         RANKING_CACHE.clear()
+
+
+@app.get("/admin/timing", response_class=HTMLResponse)
+def admin_timing(request: Request, db: Session = Depends(get_db)):
+    user = require_admin(request, db)
+    context = timing.report(db, request.query_params)
+    return templates.TemplateResponse("admin_timing.html", dict(request=request, user=user, **context),
+                                      headers={"Cache-Control": "no-store"})
 
 
 @app.get("/admin/diagnostics", response_class=HTMLResponse)
@@ -5995,9 +6009,9 @@ app.include_router(class_actions.router(get_db, require_login, csv_response))
 @app.get("/admin/export/submissions.csv")
 def export_submissions_csv(request: Request, db: Session = Depends(get_db)):
     require_admin(request, db)
-    rows = [["id", "username", "problem_id", "contest_id", "language", "result", "runtime_ms", "memory_kb", "created_at"]]
+    rows = [["id", "username", "problem_id", "contest_id", "language", "result", "runtime_ms", "memory_kb", "created_at", "cpu_peak_ms", "runtime_basis"]]
     for s in db.query(Submission).order_by(Submission.id.asc()).all():
-        rows.append([s.id, csv_display_username(s.user) if s.user else "", s.problem_id, s.contest_id or "", s.language, s.result, s.runtime_ms, s.memory_kb, s.created_at])
+        rows.append([s.id, csv_display_username(s.user) if s.user else "", s.problem_id, s.contest_id or "", s.language, s.result, s.runtime_ms, s.memory_kb, s.created_at, s.cpu_peak_ms, "cpu_total" if s.cpu_peak_ms is not None else ("wall_total" if s.runtime_ms or s.result == "AC" else "")])
     return csv_response("submissions.csv", rows)
 
 
@@ -6018,10 +6032,10 @@ def export_contest_submissions_csv(contest_id: int, request: Request, db: Sessio
     if contest is None:
         raise HTTPException(status_code=404, detail="Contest not found")
     require_contest_manager(user, contest, db)
-    rows = [["id", "username", "problem_id", "label", "language", "result", "runtime_ms", "memory_kb", "created_at"]]
+    rows = [["id", "username", "problem_id", "label", "language", "result", "runtime_ms", "memory_kb", "created_at", "cpu_peak_ms", "runtime_basis"]]
     for s in db.query(Submission).filter(Submission.contest_id == contest.id).order_by(Submission.id.asc()).all():
         link = get_contest_link_for_submission(db, s)
-        rows.append([s.id, csv_display_username(s.user) if s.user else "", s.problem_id, link.label if link else "", s.language, s.result, s.runtime_ms, s.memory_kb, s.created_at])
+        rows.append([s.id, csv_display_username(s.user) if s.user else "", s.problem_id, link.label if link else "", s.language, s.result, s.runtime_ms, s.memory_kb, s.created_at, s.cpu_peak_ms, "cpu_total" if s.cpu_peak_ms is not None else ("wall_total" if s.runtime_ms or s.result == "AC" else "")])
     return csv_response(f"contest_{contest.id}_submissions.csv", rows)
 
 

@@ -1,6 +1,6 @@
 from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, Boolean, UniqueConstraint, CheckConstraint
 from sqlalchemy.sql import func
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import deferred, relationship
 from app.database import Base
 
 class SiteAppearance(Base):
@@ -221,7 +221,8 @@ class Submission(Base):
     # judge_status: PENDING / JUDGING / DONE / FAILED
     judge_status = Column(String(30), nullable=False, default="PENDING")
     detail = Column(Text, nullable=True)
-    runtime_ms = Column(Integer, nullable=False, default=0)
+    runtime_ms = Column(Integer, nullable=False, default=0)  # CPU total, or legacy elapsed total
+    cpu_peak_ms = Column(Integer, nullable=True)
     memory_kb = Column(Integer, nullable=False, default=0)
     visibility = Column(String(30), nullable=False, default="private")
     created_at = Column(DateTime(timezone=False), server_default=func.now())
@@ -409,6 +410,7 @@ class JudgeJob(Base):
     started_at = Column(DateTime(timezone=False), nullable=True)
     lease_until = Column(DateTime(timezone=False), nullable=True, index=True)
     lease_token = Column(String(64), nullable=True)
+    timing_json = deferred(Column(Text, nullable=True))
     finished_at = Column(DateTime(timezone=False), nullable=True)
 
     submission = relationship("Submission")

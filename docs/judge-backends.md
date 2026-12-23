@@ -28,7 +28,28 @@
 워커는 기본 한 프로세스이며 일반·재채점을 순차 실행한다. Ubuntu 24.04에서 GCC/G++ 13,
 OpenJDK 17, Python 3과 IOI Isolate를 사용한다. C, C++, Java는 제출당 한 번 컴파일하고
 생성한 파일을 테스트마다 새로 준비한 샌드박스에 읽기 전용으로 연결한다. 일반 호스트에서
-제출 코드를 직접 실행하는 대체 경로는 없다. 기존 언어별 시간 보정과 벽시계 시간 판정을 유지한다.
+제출 코드를 직접 실행하는 대체 경로는 없다. 기존 언어별 시간 보정은 유지한다.
+
+### 실행 시간 판정 및 배포
+
+- 각 테스트의 보정된 제한을 T초로 두고 Isolate의 CPU 시간(`--time=T`, 메타데이터 `time`)으로
+  판정한다. 대기나 입출력 정체에는 경과 시간 상한 `--wall-time=3T+2`초가 적용된다.
+  어느 쪽이든 초과하면 TLE이며, 감독 프로세스가 상한 이후 15초간 응답하지 않으면 SE다.
+  사용자 실행과 정답 검증에도 같은 기준을 쓴다. 컴파일은 별도의 기존 경과 제한을 유지한다.
+- JVM 등 런타임 시작 비용은 테스트별로 포함된다. 컴파일과 채점 큐 대기는 제외된다.
+  목록은 최대 CPU, 상세는 최대와 누적 CPU를 표시한다. CPU 합계가 T초보다 커도
+  개별 테스트가 제한을 지키면 통과한다. 메모리는 최대치다.
+- `submissions.runtime_ms`는 새 측정에서는 CPU 합계다. `cpu_peak_ms`가 NULL인 기존
+  기록은 경과 시간 합계로 유지한다. 이전 값의 변환이나 일괄 재채점은 하지 않는다.
+  관리자 전용 `/admin/timing`에서 각 작업의 CPU·경과 시간·메모리를 볼 수 있다.
+  실패 시 첫 실패까지 기록하며, 출력 제한으로 측정값을 받지 못한 테스트는 합계에서 제외한다.
+  컴파일 실패와 시스템 오류는 성능 분석에 포함하지 않는다.
+- 대회 도중에는 측정 방식을 전환하지 않는다. 큐가 비고 새 제출이 없는 시간에 같은 버전의
+  웹 VM에서 `sudo bash deploy/update-web-ops.sh`를 먼저 실행하고, 채점 VM에서
+  `sudo bash deploy/update-judge.sh`를 실행한다. 웹 시작 시 두 nullable 열이 자동으로
+  추가된다. 구형 워커의 결과는 기존 방식으로 저장된다. 새 워커가 구형 API에 먼저 붙으면
+  작업 요청이 422로 거절된다. 롤백 시 워커를 먼저 되돌린다. 이미 저장한 CPU 기록을
+  올바르게 표시하려면 웹의 시간 구분 기능은 남겨 둔다.
 
 | /etc/oj/judge.env 설정 | 기본값 또는 용도 |
 | --- | --- |
@@ -45,4 +66,12 @@ OpenJDK 17, Python 3과 IOI Isolate를 사용한다. C, C++, Java는 제출당 �
 
 ```bash
 sudo -u ojjudge env OJ_ISOLATE_LOCK_DIR=/var/lib/oj/judge/locks python3 -m tools.benchmark_judge --workers 1 --box-id 20
+```
+
+반복 편차 점검은 같은 예제 프로그램을 순차 실행한다. 첫 실행을 포함해 최소·중앙·p95·최대
+시간을 표시한다. 아래 명령에서 `--language java`를 빼면 네 언어 모두 실행한다. 운영 채점과
+자원을 공유하면 측정값에 영향을 주므로 유휴 시간이나 별도 채점 VM에서 실행한다.
+
+```bash
+sudo -u ojjudge env OJ_ISOLATE_LOCK_DIR=/var/lib/oj/judge/locks python3 -m tools.benchmark_judge --repeat 10 --cases 8 --language java --box-id 20
 ```

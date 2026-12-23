@@ -54,16 +54,23 @@ def _initialized_box(options: list[str]):
             raise JudgePreparationError("SE", decode_output(cleaned.stderr).strip() or "Isolate 정리에 실패했습니다.")
 
 
+def wall_limit_seconds(cpu_seconds: int) -> int:
+    # Allow for scheduling on shared cores, while bounding sleep and blocked I/O.
+    return 3 * cpu_seconds + 2
+
+
 def _run(options: list[str], metadata_path: Path, command: list[str], input_data: bytes,
-         time_limit: int, memory_limit: int, dirs: list[str]) -> TestRun:
+         time_limit: int, memory_limit: int, dirs: list[str], *, compiling=False) -> TestRun:
+    wall_limit = time_limit if compiling else wall_limit_seconds(time_limit)
+    limits = [] if compiling else [f"--time={time_limit}"]
     args = [
-        *options, f"--meta={metadata_path}", f"--wall-time={time_limit}", f"--cg-mem={memory_limit * 1024}",
+        *options, f"--meta={metadata_path}", *limits, f"--wall-time={wall_limit}", f"--cg-mem={memory_limit * 1024}",
         "--processes=64", f"--fsize={BOX_FILE_LIMIT_KB}", "--env=PATH=/usr/local/bin:/usr/bin:/bin",
         "--dir=/usr:norec", *dirs, "--run", "--", *command,
     ]
     metadata_path.unlink(missing_ok=True)
     try:
-        completed = bounded_run(args, input_data, time_limit + 15, termination_grace=3)
+        completed = bounded_run(args, input_data, wall_limit + 15, termination_grace=3)
     except OutputLimitExceeded:
         return TestRun(1, stderr="출력 제한을 초과했습니다.", phase="output")
     except subprocess.TimeoutExpired:
@@ -76,13 +83,17 @@ def _run(options: list[str], metadata_path: Path, command: list[str], input_data
         fields = dict(line.split(":", 1) for line in metadata_path.read_text().splitlines())
         if fields.get("status") == "XX":
             return TestRun(2, stderr=fields.get("message", stderr), phase="system")
-        runtime_ms = round(float(fields["time-wall"]) * 1000)
+        runtime_ms = round(float(fields["time"]) * 1000)
+        wall_ms = round(float(fields["time-wall"]) * 1000)
         memory_kb = int(fields.get("cg-mem") or fields["max-rss"])
+        if min(runtime_ms, wall_ms, memory_kb) < 0:
+            raise ValueError("Negative Isolate measurement")
     except (OSError, KeyError, ValueError, OverflowError):
         return TestRun(2, stderr="Isolate 실행 통계를 확인할 수 없습니다.", phase="system")
     return TestRun(
         completed.returncode, decode_output(completed.stdout), stderr, runtime_ms, memory_kb,
-        timed_out=fields.get("status") == "TO",
+        wall_ms=wall_ms,
+        timed_out=fields.get("status") == "TO" or wall_ms > wall_limit * 1000,
         oom_killed=fields.get("cg-oom-killed") == "1",
     )
 
@@ -159,7 +170,7 @@ def isolate_submission(language: str, code: str, time_limit: int, memory_limit: 
                     raise JudgePreparationError("SE", f"Isolate 컴파일러를 찾을 수 없습니다: {compiler[0]}")
                 with _initialized_box(options) as box:
                     (box / source).write_text(code, encoding="utf-8")
-                    result = _run(options, metadata_path, compiler, b"", compile_timeout, memory_limit, compile_dirs)
+                    result = _run(options, metadata_path, compiler, b"", compile_timeout, memory_limit, compile_dirs, compiling=True)
                     if result.phase == "system":
                         raise JudgePreparationError("SE", result.stderr)
                     if result.return_code or result.phase == "output" or result.oom_killed:

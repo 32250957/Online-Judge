@@ -20,6 +20,7 @@ def enqueue_submission(submission: Submission, reason: str = "채점 대기 중�
     submission.judge_status = "PENDING"
     submission.detail = reason
     submission.runtime_ms = 0
+    submission.cpu_peak_ms = None
     submission.memory_kb = 0
     if db is None:
         return None

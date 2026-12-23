@@ -1,6 +1,7 @@
 """Web-host queue transactions. Always acquire submission locks before job locks."""
 from datetime import datetime, timedelta, timezone
 import secrets
+import json
 from sqlalchemy import and_, or_
 
 from app.cases import read_cases
@@ -41,9 +42,13 @@ def _obsolete(db, job):
                                         JudgeJob.id > job.id).first() is not None
 
 
-def _finish(db, sub, job, result, detail, runtime_ms=0, memory_kb=0):
+def _finish(db, sub, job, result, detail, runtime_ms=0, memory_kb=0, timing=None):
     sub.result, sub.detail = result, detail.replace("\x00", "")[:16000]
     sub.runtime_ms, sub.memory_kb = runtime_ms, memory_kb
+    sub.cpu_peak_ms = None
+    if timing is not None:
+        sub.cpu_peak_ms = max((row[0] for row in timing.cases if row), default=None)
+        job.timing_json = json.dumps(dict(timing.model_dump(), verdict=result), separators=(",", ":"))
     sub.judge_status = job.status = "FAILED" if result == "SE" else "DONE"
     job.error_message = sub.detail[:4000] if result == "SE" else ""
     job.finished_at, job.lease_until, job.lease_token = now(), None, None
@@ -143,9 +148,9 @@ def owned(db, worker, jid, lease):
     return sub, job
 
 
-def complete(db, worker, jid, lease, result, detail, runtime_ms, memory_kb):
+def complete(db, worker, jid, lease, result, detail, runtime_ms, memory_kb, timing=None):
     pair = owned(db, worker, jid, lease)
     if not pair:
         return False
-    _finish(db, *pair, result, detail, runtime_ms, memory_kb)
+    _finish(db, *pair, result, detail, runtime_ms, memory_kb, timing)
     return True
