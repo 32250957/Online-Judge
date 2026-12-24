@@ -4,8 +4,8 @@ from datetime import datetime, timezone
 from app.models import SiteAppearance
 from app.time_utils import APP_TIMEZONE, local_to_utc, utc_naive
 
-THEMES = {"default": "기본 디자인", "pepero": "빼빼로데이"}
-COLOR_MODES = {"light": "크림 라이트", "dark": "초콜릿 다크"}
+THEMES = {"default": "기본 디자인", "pepero": "빼빼로데이", "christmas": "크리스마스"}
+COLOR_MODES = {"light": "라이트", "dark": "다크"}
 
 
 def utc_iso(value):

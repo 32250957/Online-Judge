@@ -74,7 +74,7 @@ from app.contests import (
     add_problem_to_contest, build_group_contest_problem_code, can_submit_in_contest,
     can_view_contest_problem_list, contest_has_started, contest_is_closed, contest_period,
     contest_phase_info, contest_status, format_seconds_korean, get_contest_link_for_submission,
-    index_to_label, require_contest_editable, resolve_contest_problem,
+    detach_problem, relabel_contest_problems, removal_blocks, require_contest_editable, resolve_contest_problem,
 )
 from app.grading import (
     enqueue_submission, normalize_rejudge_language_filters, rejudge_submission,
@@ -195,6 +195,7 @@ DANGEROUS_CONFIRM_TEXTS = {
     "bulk_create": "일괄 생성하겠습니다",
     "bulk_reset": "일괄 초기화하겠습니다",
     "delete_problem": "문제를 삭제하겠습니다",
+    "detach_problem": "대회에서 제외하겠습니다",
     "delete_submission": "제출을 삭제하겠습니다",
     "delete_testcase": "테스트케이스를 삭제하겠습니다",
     "rejudge": "재채점하겠습니다",
@@ -2597,6 +2598,17 @@ def render_contest(request, db, contest_id, *, managing):
         tab = next(iter(tabs))
     need_catalog = tab == "add-problem" and problem_editable
     operations = managing and tab == "operations"
+    catalog = []
+    if need_catalog:
+        query = db.query(Problem).filter(~Problem.id.in_(
+            db.query(ContestProblem.problem_id).filter_by(contest_id=contest.id)))
+        if group_contest and not user.is_admin:
+            available = and_(Problem.is_public.is_(True), Problem.is_contest_only.is_(False))
+            if can_create_group_contest_problem(user, group_contest.group, db):
+                available = or_(available, and_(Problem.origin_type == "group_contest",
+                    Problem.origin_contest_id == contest.id, Problem.origin_group_id == group_contest.group_id))
+            query = query.filter(available)
+        catalog = query.order_by(Problem.is_contest_only, Problem.id).all()
 
     return templates.TemplateResponse("contest_manage.html" if managing else "contest_detail.html", {
         "tabs": tabs, "tab": tab, "managing": managing, "problem_editable": problem_editable,
@@ -2630,11 +2642,8 @@ def render_contest(request, db, contest_id, *, managing):
         "editorial_visible": editorial_visible,
         "editorial_count": editorial_count,
         "can_create_new_contest_problem": can_create_group_contest_problem(user, group_contest.group, db) if group_contest else bool(user and user.is_admin),
-        "public_problems": (
-            db.query(Problem).filter(Problem.is_public == True, Problem.is_contest_only == False).order_by(Problem.id.asc()).all()
-            if need_catalog and group_contest is not None and not (user and user.is_admin)
-            else (db.query(Problem).order_by(Problem.is_contest_only.asc(), Problem.id.asc()).all() if need_catalog else [])
-        ),
+        "public_problems": catalog,
+        "removal_blocks": removal_blocks(db, contest.id) if problem_editable and tab == "problems" else {},
     })
 
 
@@ -2690,7 +2699,7 @@ def group_practice_problem(group_id: int, practice_id: int, problem_id: int, req
 @app.post("/admin/contests/{contest_id}/editorials/{problem_id}")
 def update_contest_editorial(contest_id: int, problem_id: int, request: Request, content: str = Form(""), image: UploadFile = File(None), clear_image: str | None = Form(None), db: Session = Depends(get_db)):
     user = require_login(request, db)
-    contest = db.query(Contest).filter(Contest.id == contest_id).first()
+    contest = db.query(Contest).filter(Contest.id == contest_id).with_for_update(read=True).first()
     link = db.query(ContestProblem).filter(ContestProblem.contest_id == contest_id, ContestProblem.problem_id == problem_id).first()
     if contest is None or link is None:
         raise HTTPException(status_code=404, detail="대회 문제를 찾을 수 없습니다.")
@@ -2713,7 +2722,7 @@ def update_contest_editorial(contest_id: int, problem_id: int, request: Request,
 @app.post("/contests/{contest_id}/questions/new")
 def create_question(contest_id: int, request: Request, problem_id: str = Form(""), content: str = Form(...), db: Session = Depends(get_db)):
     user = require_login(request, db)
-    contest = db.query(Contest).filter(Contest.id == contest_id).first()
+    contest = db.query(Contest).filter(Contest.id == contest_id).with_for_update(read=True).first()
     if contest is None:
         raise HTTPException(status_code=404, detail="Contest not found")
     require_group_contest_access(user, contest, db)
@@ -5247,10 +5256,11 @@ def add_problem_to_group_contest(group_id: int, group_contest_id: int, request: 
     if group is None or group_contest is None or group_contest.contest_id is None:
         raise HTTPException(status_code=404, detail="Group contest not found")
     require_group_owner_or_admin(user, group)
-    contest = db.query(Contest).filter(Contest.id == group_contest.contest_id).first()
+    contest = db.query(Contest).filter(Contest.id == group_contest.contest_id).with_for_update().first()
     if contest is None:
         raise HTTPException(status_code=404, detail="Contest not found")
     require_contest_editable(contest)
+    require_exam_problem_configuration_editable(user, contest, db)
     try:
         ids = parse_id_list(problem_ids)
     except ValueError as exc:
@@ -5616,16 +5626,20 @@ def end_contest(contest_id: int, request: Request, confirm_text: str = Form(""),
 @app.post("/admin/contests/{contest_id}/add-existing-problem")
 def add_existing_problem(contest_id: int, request: Request, problem_id: int = Form(...), score: int = Form(100), db: Session = Depends(get_db)):
     user = require_login(request, db)
-    contest = db.query(Contest).filter(Contest.id == contest_id).first()
+    contest = db.query(Contest).filter(Contest.id == contest_id).with_for_update().first()
     if contest is not None:
         require_contest_manager(user, contest, db)
     problem = db.query(Problem).filter(Problem.id == problem_id).first()
     if contest is None or problem is None:
         raise HTTPException(status_code=404, detail="Not found")
     require_contest_editable(contest)
+    require_exam_problem_configuration_editable(user, contest, db)
     group_contest = db.query(GroupContest).filter(GroupContest.contest_id == contest.id).first()
     if group_contest is not None and not user.is_admin and (problem.is_contest_only or not problem.is_public):
-        raise HTTPException(status_code=403, detail="일반 그룹 대회에는 기존 공개 문제만 추가할 수 있습니다.")
+        if not (problem.origin_type == "group_contest" and problem.origin_contest_id == contest.id
+                and problem.origin_group_id == group_contest.group_id
+                and can_create_group_contest_problem(user, group_contest.group, db)):
+            raise HTTPException(status_code=403, detail="이 대회에 추가할 수 없는 문제입니다.")
     add_problem_to_contest(db, contest, problem)
     link = db.query(ContestProblem).filter(ContestProblem.contest_id == contest.id, ContestProblem.problem_id == problem.id).first()
     if link:
@@ -5637,7 +5651,7 @@ def add_existing_problem(contest_id: int, request: Request, problem_id: int = Fo
 @app.post("/admin/contests/{contest_id}/add-new-problem")
 def add_new_contest_problem(contest_id: int, request: Request, problem_id: str = Form(""), title: str = Form(...), description: str = Form(...), input_description: str = Form(...), output_description: str = Form(...), time_limit: int = Form(2), memory_limit: int = Form(256), python_time_limit: str = Form(""), c_time_limit: str = Form(""), cpp_time_limit: str = Form(""), java_time_limit: str = Form(""), score: int = Form(100), sample_inputs: str = Form(""), sample_outputs: str = Form(""), test_inputs: str = Form(...), test_outputs: str = Form(...), is_judge_ready: str | None = Form("on"), publish_notice_agree: str | None = Form(None), db: Session = Depends(get_db)):
     user = require_login(request, db)
-    contest = db.query(Contest).filter(Contest.id == contest_id).first()
+    contest = db.query(Contest).filter(Contest.id == contest_id).with_for_update().first()
     if contest is None:
         raise HTTPException(status_code=404, detail="Contest not found")
     require_contest_manager(user, contest, db)
@@ -5756,6 +5770,28 @@ def reject_group_problem_public_review(problem_id: int, request: Request, db: Se
     return RedirectResponse(url=f"/admin/problems/{problem.id}/edit", status_code=303)
 
 
+@app.post("/admin/contests/{contest_id}/problems/{problem_id}/remove")
+def remove_contest_problem(contest_id: int, problem_id: int, request: Request,
+                           confirm_text: str = Form(""), db: Session = Depends(get_db)):
+    user = require_login(request, db)
+    contest = db.query(Contest).filter_by(id=contest_id).populate_existing().with_for_update().first()
+    if not contest:
+        raise HTTPException(404, "대회를 찾을 수 없습니다.")
+    require_contest_manager(user, contest, db)
+    require_contest_editable(contest)
+    if contest.is_exam_mode and contest_has_started(contest) and not user.is_admin:
+        raise HTTPException(403, "시험이 시작된 뒤에는 OJ 관리자만 문제를 삭제할 수 있습니다.")
+    require_confirm_text(confirm_text, "detach_problem")
+    label = detach_problem(db, contest, problem_id)
+    audit_log(db, request, user, "contest_problem_remove", "contest", contest.id,
+              f"대회에서 {label}번 문제 제거 · 문제 #{problem_id}")
+    db.commit()
+    for key in tuple(RANKING_CACHE):
+        if key[0] == contest_id:
+            RANKING_CACHE.pop(key, None)
+    return RedirectResponse(f"/contests/{contest_id}/manage?tab=problems&saved=removed", status_code=303)
+
+
 @app.post("/admin/contests/{contest_id}/problems/{problem_id}/score")
 def update_contest_problem_score(contest_id: int, problem_id: int, request: Request, score: int = Form(...), db: Session = Depends(get_db)):
     user = require_login(request, db)
@@ -5789,7 +5825,7 @@ def toggle_contest_problem_ranking(contest_id: int, problem_id: int, request: Re
 @app.post("/admin/contests/{contest_id}/reorder-problems")
 def reorder_contest_problems(contest_id: int, request: Request, ordered_problem_ids: str = Form(...), db: Session = Depends(get_db)):
     user = require_login(request, db)
-    contest = db.query(Contest).filter(Contest.id == contest_id).first()
+    contest = db.query(Contest).filter(Contest.id == contest_id).with_for_update().first()
     if contest is None:
         raise HTTPException(status_code=404, detail="Contest not found")
     require_contest_manager(user, contest, db)
@@ -5808,7 +5844,8 @@ def reorder_contest_problems(contest_id: int, request: Request, ordered_problem_
 
     for index, problem_id in enumerate(wanted_ids):
         link_by_problem_id[problem_id].order_index = index
-        link_by_problem_id[problem_id].label = index_to_label(index)
+    db.flush()
+    relabel_contest_problems(db, contest.id)
     db.commit()
     return RedirectResponse(url=f"/contests/{contest.id}/manage?tab=problems", status_code=303)
 

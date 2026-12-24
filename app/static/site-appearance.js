@@ -3,6 +3,7 @@
     const element = document.getElementById('site-appearance-config');
     if (!element) return;
     const body = document.body;
+    const events = ['pepero', 'christmas'];
     let config;
     try { config = JSON.parse(element.textContent); } catch (_) { return; }
     // The server clock also drives open tabs with an incorrect local OS clock.
@@ -16,9 +17,11 @@
         const now = serverEpoch + performance.now() - monotonicEpoch;
         const start = config.starts_at ? Date.parse(config.starts_at) : null;
         const end = config.ends_at ? Date.parse(config.ends_at) : null;
-        const active = config.configured_theme === 'pepero' && (start === null || now >= start) && (end === null || now < end);
+        const active = events.includes(config.configured_theme) && (start === null || now >= start) && (end === null || now < end);
         body.classList.toggle('event-theme', active);
-        body.classList.toggle('event-pepero', active);
+        for (const theme of events) {
+            body.classList.toggle('event-' + theme, active && config.configured_theme === theme);
+        }
         body.classList.toggle('event-dark', active && config.color_mode === 'dark');
         body.classList.toggle('event-light', active && config.color_mode !== 'dark');
         body.classList.toggle('event-still', active && !config.motion_enabled);
@@ -34,7 +37,7 @@
             const response = await fetch('/api/site-appearance', {cache:'no-store', credentials:'same-origin'});
             if (!response.ok) return;
             const value = await response.json();
-            if (!['default', 'pepero'].includes(value.configured_theme) || !Number.isFinite(Date.parse(value.server_now))) return;
+            if ((value.configured_theme !== 'default' && !events.includes(value.configured_theme)) || !Number.isFinite(Date.parse(value.server_now))) return;
             config = value;
             serverEpoch = Date.parse(value.server_now);
             monotonicEpoch = performance.now();
@@ -51,7 +54,7 @@
     }
     let pointerFrame = null;
     window.addEventListener('pointermove', event => {
-        if (!body.classList.contains('event-theme') || !config.motion_enabled || reducedMotion.matches || pointerFrame) return;
+        if (!body.classList.contains('event-pepero') || !config.motion_enabled || reducedMotion.matches || pointerFrame) return;
         pointerFrame = requestAnimationFrame(() => {
             body.style.setProperty('--event-pointer-x', ((event.clientX / Math.max(innerWidth,1) - .5) * 10).toFixed(2) + 'px');
             body.style.setProperty('--event-pointer-y', ((event.clientY / Math.max(innerHeight,1) - .5) * 10).toFixed(2) + 'px');

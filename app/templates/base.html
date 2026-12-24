@@ -14,10 +14,10 @@
     <link rel="icon" type="image/svg+xml" href="/static/goj.svg?v=3">
     <link rel="stylesheet" href="/static/goj.css?v=5">
     {% if request.url.path.startswith("/groups") %}<link rel="stylesheet" href="/static/groups.css?v=3">{% endif %}
-    <link rel="stylesheet" href="/static/site-appearance.css?v=1">
-    <link rel="stylesheet" href="/static/community.css?v=3">
+    <link rel="stylesheet" href="/static/site-appearance.css?v=2">
+    <link rel="stylesheet" href="/static/community.css?v=4">
     {% if request.url.path.startswith('/admin') %}<link rel="stylesheet" href="/static/goj-admin.css?v=2"><script defer src="/static/admin-workspace.js?v=1"></script>{% endif %}
-    {% if request.url.path.startswith(('/submissions','/my-submissions','/groups','/admin/timing')) %}<link rel="stylesheet" href="/static/learning.css?v=2">{% endif %}
+    {% if request.url.path.startswith(('/submissions','/my-submissions','/groups','/admin/timing')) %}<link rel="stylesheet" href="/static/learning.css?v=3">{% endif %}
     <link rel="stylesheet" href="/static/authoring.css?v=2">
     <script defer src="/static/authoring.js?v=2" data-account="{{ user.id if user else '' }}"></script>
     <script>
@@ -35,7 +35,7 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
 </head>
-<body class="interactive-theme{% if site_appearance.theme == 'pepero' %} event-theme event-pepero event-{{ site_appearance.color_mode }}{% if not site_appearance.motion_enabled %} event-still{% endif %}{% endif %}">
+<body class="interactive-theme{% if site_appearance.theme != 'default' %} event-theme event-{{ site_appearance.theme }} event-{{ site_appearance.color_mode }}{% if not site_appearance.motion_enabled %} event-still{% endif %}{% endif %}">
 {% include "partials/pepero_background.html" %}
 {% if appearance_preview %}<div class="appearance-preview-notice" role="status">디자인 미리보기 · 실제 사이트에는 아직 적용되지 않습니다.</div>{% endif %}
 {% from "partials/goj.html" import icon, bookmark, goj_mark %}
@@ -131,7 +131,7 @@
 <script src="/static/admin-danger-confirm.js"></script>
 <script src="/static/interactive-theme.js?v=goj3"></script>
 <script id="site-appearance-config" type="application/json">{{ dict(site_appearance, preview=appearance_preview)|tojson }}</script>
-<script src="/static/site-appearance.js?v=1"></script>
+<script src="/static/site-appearance.js?v=2"></script>
 <script>
 window.addEventListener('pageshow', function(event) {
     if (event.persisted) {

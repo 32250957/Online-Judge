@@ -84,7 +84,7 @@
         <div class="g-line"><h2>{{ selected.user.username }} · 제출 #{{ selected.id }}</h2><a class="btn" href="{{ root }}/practices/{{ selected.practice_id }}/assessment?student={{ selected.user_id }}">과제 평가</a><a class="more" href="{{ url(student,page) }}">목록으로 ↑</a></div>
         <div class="g-line">
             <strong>{{ selected.practice.title }} · {{ selected.problem_id }} {{ selected.problem.title }}</strong>
-            <small>{{ language_label(selected.language) }} · {{ result_label(selected.result) }} · {{ 'CPU 최대 ' ~ selected.cpu_peak_ms ~ ' ms' if selected.cpu_peak_ms is not none else ('경과 합계 ' ~ selected.runtime_ms ~ ' ms' if selected.runtime_ms or selected.result == 'AC' else '—') }} · {{ '{:,}'.format(selected.memory_kb) }} KB</small>
+            <small>{{ language_label(selected.language) }} · {{ result_label(selected.result) }} · {{ '{:,} ms'.format(selected.cpu_peak_ms) if selected.cpu_peak_ms is not none else ('경과 합계 ' ~ selected.runtime_ms ~ ' ms' if selected.runtime_ms or selected.result == 'AC' else '—') }} · {{ '{:,}'.format(selected.memory_kb) }} KB</small>
         </div>
         {% if snippet %}<div class="goj-md">{{ snippet|safe }}</div>
         {% else %}<p>이 문제는 관리자가 코드 열람을 제한했습니다.</p>{% endif %}

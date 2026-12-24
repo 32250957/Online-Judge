@@ -188,3 +188,19 @@ def test_old_backup_without_design_is_accepted(db, app_main, monkeypatch):
                 archive.writestr(f"db/{model.__tablename__}.json", "[]")
     with pytest.raises(ValidatedArchive):
         app_main.restore_backup_zip(db, buffer.getvalue())
+
+
+def test_christmas_preview_and_activation(db, app_main):
+    with TestClient(app_main.app) as client:
+        token = login(client, db)
+        url = "/admin/appearance"
+        preview = client.get(url + "/preview?theme=christmas&color_mode=light")
+        assert "event-christmas" in preview.text and "event-light" in preview.text
+        assert "event-christmas" not in client.get("/").text
+        response = client.post(url, data=dict(theme="christmas", color_mode="dark", no_end="true",
+                                              csrf_token=token), follow_redirects=False)
+        assert response.status_code == 303
+        home = client.get("/").text
+        assert "event-christmas" in home and "event-dark" in home and "event-still" in home
+        assert "Merry Christmas!" in home
+        assert client.get("/static/christmas.svg").status_code == 200

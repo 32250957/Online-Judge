@@ -1,7 +1,7 @@
 /* Event styles are opt-in; removing event-theme restores the original OJ. */
 .pepero-definitions { position:absolute; width:0; height:0; overflow:hidden; pointer-events:none; }
 .pepero-scene, .pepero-home-intro { display:none; }
-body.interactive-theme.event-theme {
+body.interactive-theme.event-pepero {
     --event-bg:#faf6ef; --event-ink:#493126; --event-muted:#7d685b;
     --event-line:#e3d7c8; --event-card:#fffdf9d9; --event-soft:#f0e8dd;
     --event-accent:#7c4436; --event-button-text:#fffaf2; --event-shadow:#7e493612;
@@ -10,13 +10,13 @@ body.interactive-theme.event-theme {
     background:var(--event-bg)!important; color:var(--event-ink)!important;
     font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif; color-scheme:light;
 }
-body.interactive-theme.event-dark {
+body.interactive-theme.event-pepero.event-dark {
     --event-bg:#241c1a; --event-ink:#f4e5d4; --event-muted:#bda798;
     --event-line:#594135; --event-card:#302521eb; --event-soft:#42322c;
     --event-accent:#e4b49a; --event-button-text:#241c1a; --event-shadow:#0003; color-scheme:dark;
 }
 body.event-theme > .oj-bg { display:none; }
-.event-theme .pepero-scene {
+.event-pepero .pepero-scene {
     display:block; position:fixed; inset:0; overflow:hidden; z-index:-1; pointer-events:none;
     background:radial-gradient(ellipse at 4% 42%,#f0d7c233,transparent 37%),radial-gradient(ellipse at 94% 15%,#edc2bc30,transparent 40%),var(--event-bg);
 }
@@ -38,7 +38,7 @@ body.event-theme > .oj-bg { display:none; }
 .pepero-star { position:absolute; color:#c3996b; font-size:21px; animation:peperoTwinkle 6s ease-in-out infinite; }
 .pepero-ambient-circle { position:absolute; width:360px; height:360px; left:-170px; bottom:10%; border:1px solid var(--event-line); border-radius:50%; opacity:.55; }
 .pepero-ambient-circle:after { content:''; position:absolute; inset:25px; border:1px solid var(--event-line); border-radius:50%; }
-.event-theme .pepero-home-intro { display:block; max-width:1040px; margin:10px auto 0; }
+.event-pepero .pepero-home-intro { display:block; max-width:1040px; margin:10px auto 0; }
 .pepero-hero { position:relative; min-height:350px; display:flex; align-items:center; justify-content:space-between; padding:24px 0 20px; gap:24px; }
 .pepero-eyebrow { display:flex; align-items:center; gap:9px; font-size:10px; font-weight:700; letter-spacing:2.4px; color:var(--event-accent); margin-bottom:24px; }
 .pepero-eyebrow:before { content:''; width:22px; height:1px; background:var(--event-accent); }
@@ -60,42 +60,42 @@ body.event-theme .pepero-hero h2 { font-size:clamp(36px,4.4vw,55px); line-height
 .pepero-tiny { margin-left:auto; letter-spacing:1px; font-size:10px; }
 .pepero-separator { height:12px; width:1px; background:var(--event-line); }
 .event-theme .home-default-intro { display:none; }
-body.interactive-theme.event-theme :is(main, h2, h3, h4, label, legend, details > summary) { color:var(--event-ink)!important; }
-body.interactive-theme.event-theme :is(a, table a, .problem-title-link) { color:var(--event-ink)!important; }
-body.interactive-theme.event-theme :is(a:hover, table a:hover) { color:var(--event-accent)!important; }
-body.interactive-theme.event-theme header { background:var(--event-card); border-color:var(--event-line); }
-body.interactive-theme.event-theme header a:hover { background:var(--event-soft); }
-body.interactive-theme.event-theme :is(.interactive-card,.box,.content-card,.info-box,.problem-status-panel,.editorial-card,.question-card,.comment-card,.solvedac-like-card,.profile-tabs,.account-delete-bottom,.practice-card,.contest-card,.group-card,.message-card,.hero,.dashboard-grid > section,.notice-box,.sub-box,.comment-write-box,.meta-box,.compact-fieldset,.compact-form,.preview-box,.tag-check-item,details[open],.profile-tier-row > div,.rating-breakdown > div,.tier-dist-item,.stats-grid div,.glass-panel-card,.oj-profile-hero) {
+body.interactive-theme.event-pepero :is(main, h2, h3, h4, label, legend, details > summary) { color:var(--event-ink)!important; }
+body.interactive-theme.event-pepero :is(a, table a, .problem-title-link) { color:var(--event-ink)!important; }
+body.interactive-theme.event-pepero :is(a:hover, table a:hover) { color:var(--event-accent)!important; }
+body.interactive-theme.event-pepero header { background:var(--event-card); border-color:var(--event-line); }
+body.interactive-theme.event-pepero header a:hover { background:var(--event-soft); }
+body.interactive-theme.event-pepero :is(.interactive-card,.box,.content-card,.info-box,.problem-status-panel,.editorial-card,.question-card,.comment-card,.solvedac-like-card,.profile-tabs,.account-delete-bottom,.practice-card,.contest-card,.group-card,.message-card,.hero,.dashboard-grid > section,.notice-box,.sub-box,.comment-write-box,.meta-box,.compact-fieldset,.compact-form,.preview-box,.tag-check-item,details[open],.profile-tier-row > div,.rating-breakdown > div,.tier-dist-item,.stats-grid div,.glass-panel-card,.oj-profile-hero) {
     background:var(--event-card)!important; color:var(--event-ink)!important; border:1px solid var(--event-line)!important;
     box-shadow:0 10px 40px var(--event-shadow)!important;
 }
-body.interactive-theme.event-theme :is(.hint,.muted,small,.stcnmb,.home-muted,.home-copy,.home-section-title p,.home-stat-card > span,.home-side-card .home-card-title span,.home-profile-progress-text,.home-selected-meta-row,.home-problem-tier small,.home-selected-meta,.home-recommend-card .home-problem-row > div:first-child > span) { color:var(--event-muted)!important; }
-body.interactive-theme.event-theme :is(.home-stat-card > b,.home-profile-rating,.home-row-card b,.home-problem-row b,.home-selected-problem-card h3,.flow-node b,.flow-node span,.home-recommend-card .home-problem-row,.home-recommend-card .home-problem-row b,.home-icon-cyan,.home-icon-yellow,.home-icon-violet,.home-icon-emerald) { color:var(--event-ink)!important; }
-body.interactive-theme.event-theme :is(.home-row-card,.home-problem-row,.home-selected-problem-card,.home-selected-statement,.home-judge-flow,.flow-node,.refined-search,.glass-search) { background:var(--event-soft)!important; color:var(--event-ink)!important; border-color:var(--event-line)!important; }
-body.interactive-theme.event-theme .home-row-card > span { background:var(--event-card); color:var(--event-muted); border-color:var(--event-line); }
-body.interactive-theme.event-theme .home-recommend-button.active { background:var(--event-soft)!important; border-color:var(--event-accent)!important; }
-body.interactive-theme.event-theme :is(table,.table-wrap,.glass-table-wrap) { background:var(--event-card)!important; border-color:var(--event-line)!important; color:var(--event-ink)!important; box-shadow:0 10px 30px var(--event-shadow)!important; }
-body.interactive-theme.event-theme :is(table th,table td,.glass-table a,.interactive-table a) { color:var(--event-ink)!important; border-color:var(--event-line)!important; }
-body.interactive-theme.event-theme table tbody tr:hover { background:var(--event-soft)!important; box-shadow:inset 3px 0 var(--event-accent)!important; }
-body.interactive-theme.event-theme :is(input,select,textarea,input[type="file"]) { background:var(--event-bg)!important; color:var(--event-ink)!important; border-color:var(--event-line)!important; }
-body.interactive-theme.event-theme :is(select option) { background:var(--event-bg)!important; color:var(--event-ink)!important; }
-body.interactive-theme.event-theme input::placeholder,
-body.interactive-theme.event-theme textarea::placeholder { color:var(--event-muted)!important; }
-body.interactive-theme.event-theme :is(input:focus,select:focus,textarea:focus) { outline-color:var(--event-accent); border-color:var(--event-accent)!important; }
-body.interactive-theme.event-theme :is(pre,.editorial-content) { background:var(--event-soft)!important; color:var(--event-ink)!important; border-color:var(--event-line)!important; }
-body.interactive-theme.event-theme :is(button:not(.danger),.button:not(.danger),input[type="submit"],.button.secondary,button.secondary) { background:var(--event-soft)!important; color:var(--event-ink)!important; border-color:var(--event-line)!important; }
-body.interactive-theme.event-theme :is(.hero-primary,.home-tabs button.active) { background:var(--event-accent)!important; color:var(--event-button-text)!important; border-color:var(--event-accent)!important; }
-body.interactive-theme.event-theme :is(.hero-primary:hover,.home-tabs button.active:hover) { color:var(--event-button-text)!important; }
-body.interactive-theme.event-theme .home-tabs button.active .home-tab-icon svg { color:inherit; }
-body.interactive-theme.event-theme .home-judge-flow:before { background:radial-gradient(circle,#c49b7d22,transparent 60%); }
+body.interactive-theme.event-pepero :is(.hint,.muted,small,.stcnmb,.home-muted,.home-copy,.home-section-title p,.home-stat-card > span,.home-side-card .home-card-title span,.home-profile-progress-text,.home-selected-meta-row,.home-problem-tier small,.home-selected-meta,.home-recommend-card .home-problem-row > div:first-child > span) { color:var(--event-muted)!important; }
+body.interactive-theme.event-pepero :is(.home-stat-card > b,.home-profile-rating,.home-row-card b,.home-problem-row b,.home-selected-problem-card h3,.flow-node b,.flow-node span,.home-recommend-card .home-problem-row,.home-recommend-card .home-problem-row b,.home-icon-cyan,.home-icon-yellow,.home-icon-violet,.home-icon-emerald) { color:var(--event-ink)!important; }
+body.interactive-theme.event-pepero :is(.home-row-card,.home-problem-row,.home-selected-problem-card,.home-selected-statement,.home-judge-flow,.flow-node,.refined-search,.glass-search) { background:var(--event-soft)!important; color:var(--event-ink)!important; border-color:var(--event-line)!important; }
+body.interactive-theme.event-pepero .home-row-card > span { background:var(--event-card); color:var(--event-muted); border-color:var(--event-line); }
+body.interactive-theme.event-pepero .home-recommend-button.active { background:var(--event-soft)!important; border-color:var(--event-accent)!important; }
+body.interactive-theme.event-pepero :is(table,.table-wrap,.glass-table-wrap) { background:var(--event-card)!important; border-color:var(--event-line)!important; color:var(--event-ink)!important; box-shadow:0 10px 30px var(--event-shadow)!important; }
+body.interactive-theme.event-pepero :is(table th,table td,.glass-table a,.interactive-table a) { color:var(--event-ink)!important; border-color:var(--event-line)!important; }
+body.interactive-theme.event-pepero table tbody tr:hover { background:var(--event-soft)!important; box-shadow:inset 3px 0 var(--event-accent)!important; }
+body.interactive-theme.event-pepero :is(input,select,textarea,input[type="file"]) { background:var(--event-bg)!important; color:var(--event-ink)!important; border-color:var(--event-line)!important; }
+body.interactive-theme.event-pepero :is(select option) { background:var(--event-bg)!important; color:var(--event-ink)!important; }
+body.interactive-theme.event-pepero input::placeholder,
+body.interactive-theme.event-pepero textarea::placeholder { color:var(--event-muted)!important; }
+body.interactive-theme.event-pepero :is(input:focus,select:focus,textarea:focus) { outline-color:var(--event-accent); border-color:var(--event-accent)!important; }
+body.interactive-theme.event-pepero :is(pre,.editorial-content) { background:var(--event-soft)!important; color:var(--event-ink)!important; border-color:var(--event-line)!important; }
+body.interactive-theme.event-pepero :is(button:not(.danger),.button:not(.danger),input[type="submit"],.button.secondary,button.secondary) { background:var(--event-soft)!important; color:var(--event-ink)!important; border-color:var(--event-line)!important; }
+body.interactive-theme.event-pepero :is(.hero-primary,.home-tabs button.active) { background:var(--event-accent)!important; color:var(--event-button-text)!important; border-color:var(--event-accent)!important; }
+body.interactive-theme.event-pepero :is(.hero-primary:hover,.home-tabs button.active:hover) { color:var(--event-button-text)!important; }
+body.interactive-theme.event-pepero .home-tabs button.active .home-tab-icon svg { color:inherit; }
+body.interactive-theme.event-pepero .home-judge-flow:before { background:radial-gradient(circle,#c49b7d22,transparent 60%); }
 .event-theme .flow-orbit { border-color:var(--event-line); }
 .event-theme .flow-cube-queue { background:linear-gradient(135deg,#f0c8c3,#c88c90); }
 .event-theme .flow-cube-worker { background:linear-gradient(135deg,#d6b08c,#79503c); }
-body.interactive-theme.event-theme :is(.queue-line span,.mini-panel small,.profile-mini-panel strong) { color:var(--event-muted)!important; }
-body.interactive-theme.event-theme :is(.eyebrow,.status-pill) { color:var(--event-accent)!important; }
-body.interactive-theme.event-theme .status-pill { background:var(--event-soft); border-color:var(--event-line); }
-body.interactive-theme.event-theme .hero-slogan span { background-image:linear-gradient(90deg,#7c4436,#b46e6f)!important; }
-body.interactive-theme.event-dark .hero-slogan span { background-image:linear-gradient(90deg,#f4d8bd,#e7adae)!important; }
+body.interactive-theme.event-pepero :is(.queue-line span,.mini-panel small,.profile-mini-panel strong) { color:var(--event-muted)!important; }
+body.interactive-theme.event-pepero :is(.eyebrow,.status-pill) { color:var(--event-accent)!important; }
+body.interactive-theme.event-pepero .status-pill { background:var(--event-soft); border-color:var(--event-line); }
+body.interactive-theme.event-pepero .hero-slogan span { background-image:linear-gradient(90deg,#7c4436,#b46e6f)!important; }
+body.interactive-theme.event-pepero.event-dark .hero-slogan span { background-image:linear-gradient(90deg,#f4d8bd,#e7adae)!important; }
 /* Preserve semantic result and tier colors. Increase light-mode text contrast. */
 body.event-light.interactive-theme .result:is(.AC,.WA,.RE,.CE,.TLE,.MLE,.SE,.WAITING,.JUDGING) { -webkit-text-fill-color:currentColor!important; background-image:none!important; }
 body.event-light.interactive-theme .result.AC { color:#187343!important; }
@@ -106,8 +106,8 @@ body.interactive-theme.event-light :is(.error-box,.danger-text) { color:#a32936!
 body.interactive-theme.event-light .error-box { background:#fff0ee!important; border-color:#e4ada8!important; }
 body.interactive-theme.event-light .badge-ok:not(.tier-badge) { color:#187343!important; background:#e6f3e7!important; }
 body.interactive-theme.event-light :is(.badge-warn,.badge-danger,.badge-info):not(.tier-badge) { color:#8d4227!important; background:#f7e8db!important; }
-body.interactive-theme.event-theme .home-hero-card { align-self:start; }
-body.interactive-theme.event-theme .home-hero-actions-spaced { margin-top:0!important; }
+body.interactive-theme.event-pepero .home-hero-card { align-self:start; }
+body.interactive-theme.event-pepero .home-hero-actions-spaced { margin-top:0!important; }
 body.event-theme .pepero-scene svg { display:block; }
 body.event-theme.event-still :is(.pepero-float-inner,.pepero-hero-sticks,.pepero-sprinkle,.pepero-star) { animation:none; }
 body.event-theme.event-still .pepero-floating { transform:none; }
@@ -159,4 +159,50 @@ body.event-theme.event-still .pepero-floating { transform:none; }
 @media (prefers-reduced-motion:reduce) {
     body.event-theme :is(.pepero-float-inner,.pepero-hero-sticks,.pepero-sprinkle,.pepero-star) { animation:none; }
     body.event-theme .pepero-floating { transform:none; }
+}
+
+/* Christmas uses the existing dashboard and leaves the resume action in place. */
+.xmas-sky, .xmas-greeting {display:none}
+body.event-christmas {
+    --event-bg:#0b1c22; --event-card:#122930; --event-ink:#f2fbf8; --event-muted:#a7c2c5;
+    --event-accent:#ffdc91; --event-soft:#1c3b42; --event-line:#2c4951; --event-button-text:#1a2925;
+    --violet:#97dfcc; --green:#a2f3c9; --red:#ffadb3;
+    background:radial-gradient(ellipse at 75% 0%,#20876426,transparent 55%),var(--bg);
+}
+body.event-christmas.event-light {
+    --event-bg:#edf6f1; --event-card:#fff; --event-ink:#142f31; --event-muted:#526f6c;
+    --event-accent:#a92c41; --event-soft:#def0e8; --event-line:#c7ded6; --event-button-text:#fff;
+    --violet:#056856; --green:#116844; --red:#ae253a;
+}
+body.event-christmas .goj-mark {--mark:var(--lime)}
+body.event-christmas .dashboard .hero {
+    background:linear-gradient(112deg,#10202e 6%,#133942 58%,#1e6359);
+    border-color:#428176; color:#fff; container-type:inline-size
+}
+body.event-christmas .dashboard .hero>.art {display:none}
+body.event-christmas .dashboard .hero .intro p {color:#d8efe9}
+body.event-christmas .hero .xmas-greeting {
+    display:block;color:#ffe19c;font-weight:650;letter-spacing:.12em;text-transform:uppercase;font-size:.78rem
+}
+body.event-christmas .dashboard .hero .kicker {display:none}
+body.event-christmas .hero .xmas-sky {
+    display:block;position:absolute;inset:0;pointer-events:none;
+    background:url('/static/christmas.svg') right bottom / auto 100% no-repeat;
+    mask-image:linear-gradient(to right,transparent 25%,black 54%);
+}
+.xmas-sky::before,.xmas-sky::after {
+    content:""; position:absolute;inset:-120px 0 0;
+    background-image:radial-gradient(circle at 18px 14px,#ffffffcc 1px,transparent 1.8px),
+        radial-gradient(circle at 72px 86px,#fff9 1.5px,transparent 2px);
+    background-size:110px 120px;
+}
+.xmas-sky::after {background-position:52px 32px; opacity:.56; background-size:79px 120px}
+@media (prefers-reduced-motion:no-preference) {
+    .event-christmas:not(.event-still) .xmas-sky::before {animation:goj-snow 9s linear infinite}
+    .event-christmas:not(.event-still) .xmas-sky::after {animation:goj-snow 15s linear infinite}
+}
+@keyframes goj-snow {to {transform:translateY(120px)}}
+@container (max-width:590px) {
+    body.event-christmas .hero .xmas-sky {background-size:63% auto;background-position:125% bottom;mask-image:linear-gradient(to right,transparent 43%,black 65%)}
+    body.event-christmas .hero .xmas-greeting {font-size:.67rem}
 }
