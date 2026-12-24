@@ -51,6 +51,9 @@ rollback() {
 }
 trap rollback ERR
 web_files=(
+    app/static/{site-appearance.css,site-appearance.js,admin-appearance.js,christmas.svg}
+    app/templates/admin_appearance.html
+    app/site_appearance.py
     app/static/{codemirror.js,codemirror.css,completion.js,workspace.js,ide.js,ide.css}
     app/static/{learning.css,status-board.js,reference.js,classroom.js,event-live.js,authoring.js,authoring.css,style.css,community.css,groups.css,groups.js,interactive-theme.js,goj.css,goj-admin.css,admin-workspace.js,goj.js,goj.svg,winter.svg}
     app/templates/partials/{status_rows,live_notice,event_monitor,question_fields,agreements,round_hero,round_nav,round_discussion,cubes,goj,password,banner_fields,admin_nav}.html
@@ -75,7 +78,7 @@ systemctl restart oj-web
 curl -fsS --max-time 10 --retry 10 --retry-connrefused --retry-delay 2 http://127.0.0.1:8000/login >/dev/null
 curl -fsS --max-time 10 http://127.0.0.1:8000/ -o "$saved/home-check.html"
 grep -q '/static/goj.css' "$saved/home-check.html"
-for asset in learning.css status-board.js completion.js workspace.js classroom.js event-live.js reference.js codemirror.js codemirror.css ide.js ide.css authoring.js authoring.css community.css groups.css groups.js goj.css goj-admin.css admin-workspace.js goj.js goj.svg winter.svg; do
+for asset in site-appearance.css site-appearance.js admin-appearance.js christmas.svg learning.css status-board.js completion.js workspace.js classroom.js event-live.js reference.js codemirror.js codemirror.css ide.js ide.css authoring.js authoring.css community.css groups.css groups.js goj.css goj-admin.css admin-workspace.js goj.js goj.svg winter.svg; do
     curl -fsS --max-time 10 "http://127.0.0.1:8000/static/$asset" >/dev/null
 done
 # The web process creates new tables before the private API starts using them.

@@ -105,6 +105,11 @@
     {% elif tab == 'problems' %}
     <section class="card">
         <div class="round-top"><h2>문제 구성</h2>{% if problem_editable %}<a class="btn primary" href="?tab=add-problem">문제 추가</a>{% endif %}</div>
+        {% if request.query_params.get("saved") == "removed" %}<p class="round-saved" role="status">대회에서 문제를 삭제했어요. 원본 문제는 그대로 남아 있어요.</p>{% endif %}
+        {% if problem_editable and stats %}
+        <p class="hint">대회에서 삭제하면 남은 문제의 번호가 A부터 다시 매겨집니다. 원본 문제와 테스트는 유지됩니다.</p>
+        {% if removal_blocks %}<p class="hint">제출·질문·해설 기록이 있는 문제는 보호됩니다. 성적에서만 빼려면 순위 제외를 사용하세요.</p>{% endif %}
+        {% endif %}
         {% for item in stats %}
         <div class="task-admin">
             <b class="task-letter">{{ item.link.label }}</b>
@@ -135,7 +140,17 @@
                     <form action="/admin/contests/{{ contest.id }}/problems/{{ item.problem.id }}/toggle-ranking" method="post" class="inline-actions">
                         <button type="submit">{% if item.link.exclude_from_ranking %}순위 반영{% else %}순위 제외{% endif %}</button>
                     </form>
-
+                    {% if problem_editable %}
+                    {% if item.problem.id in removal_blocks %}
+                    <small>삭제 제한 · {{ removal_blocks[item.problem.id] }}</small>
+                    {% else %}
+                    <form action="/admin/contests/{{ contest.id }}/problems/{{ item.problem.id }}/remove" method="post" class="inline-actions"
+                          onsubmit="return confirmDanger(this, '대회에서 제외하겠습니다', '{{ item.link.label }}번 문제를 이 대회에서만 삭제합니다. 남은 문제의 번호가 바뀔 수 있습니다.');">
+                        {{ csrf_input(request) }}
+                        <button class="danger" type="submit" aria-label="{{ item.link.label }}번 문제 대회에서 삭제">대회에서 삭제</button>
+                    </form>
+                    {% endif %}
+                    {% endif %}
             </div>
         </div>
         {% else %}<p class="hint">등록된 문제가 없습니다.</p>{% endfor %}
@@ -168,7 +183,8 @@
                 {% for p in public_problems %}<option value="{{ p.id }}">{{ p.id }} - {{ p.title }}{% if p.is_contest_only %} (대회 전용){% elif not p.is_public %} (비공개){% endif %}</option>{% endfor %}
             </select>
             {% if contest.score_enabled %}<label>배점</label><input type="number" name="score" value="100" min="0" max="100000">{% endif %}
-            <button type="submit">대회에 추가</button>
+            <button type="submit" {% if not public_problems %}disabled{% endif %}>대회에 추가</button>
+            {% if not public_problems %}<p class="hint">추가할 수 있는 기존 문제가 없습니다.</p>{% endif %}
         </form>
     </div>
     {% if can_create_new_contest_problem %}

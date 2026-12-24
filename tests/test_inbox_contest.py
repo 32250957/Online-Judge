@@ -255,3 +255,88 @@ def test_admin_reference_and_preview_access(event, app_main, db):
         db.commit()
         assert 'tab=ranking' not in event.get('/contests/1?preview=1').text
         assert 'tab=ranking' in event.get('/contests/1').text
+
+
+REMOVE = "/admin/contests/1/problems/2/remove"
+CONFIRM = {"confirm_text": "대회에서 제외하겠습니다"}
+
+
+def test_contest_detach_permissions(db, event):
+    assert event.post(REMOVE, data=CONFIRM, headers=login(event)).status_code == 403
+    assert db.get(ContestProblem, (1, 2))
+
+
+def test_contest_detach_preserves_source_and_other_submissions(db, event):
+    headers = login(event, "operator")
+    manage = "/contests/1/manage?tab=problems"
+    assert REMOVE not in event.get(manage).text
+    assert event.post(REMOVE, headers=headers, data=CONFIRM).status_code == 409
+    db.query(Submission).filter_by(contest_id=1, problem_id=2).delete()
+    db.add(ContestEditorial(contest_id=1, problem_id=2))
+    db.commit()
+    assert REMOVE in event.get(manage).text
+    assert event.post(REMOVE, data=CONFIRM).status_code == 403
+    assert event.post(REMOVE, headers=headers).status_code == 400
+    response = event.post(REMOVE, headers=headers, data=CONFIRM, follow_redirects=False)
+    assert response.status_code == 303
+    db.expire_all()
+    assert db.get(Problem, 2) and db.get(Submission, 3).contest_id is None
+    assert db.query(ContestEditorial).count() == 0
+    links = db.query(ContestProblem).order_by(ContestProblem.order_index).all()
+    assert [(x.problem_id, x.label, x.order_index) for x in links] == [(1, "A", 0), (3, "B", 1)]
+    assert event.post(REMOVE, headers=headers, data=CONFIRM).status_code == 404
+    assert [p.id for p in event.get("/contests/1/manage?tab=add-problem").context["public_problems"]] == [2]
+    assert event.post("/admin/contests/1/add-existing-problem", headers=headers,
+                      data={"problem_id": 2}, follow_redirects=False).status_code == 303
+    assert db.get(ContestProblem, (1, 2)).label == "C"
+
+
+def test_detach_protects_questions_editorials_and_closed_contests(db, event, app_main):
+    headers = login(event, "operator")
+    db.query(Submission).filter_by(contest_id=1, problem_id=2).delete()
+    for record in (ContestQuestion(contest_id=1, user_id=1, problem_id=2, content="Question"),
+                   ContestEditorial(contest_id=1, problem_id=2, image_path="example.png"),
+                   ContestEditorial(contest_id=1, problem_id=2, content="Solution")):
+        db.add(record)
+        db.commit()
+        assert event.post(REMOVE, headers=headers, data=CONFIRM).status_code == 409
+        db.delete(record)
+        db.commit()
+    db.get(Contest, 1).end_time = app_main.now() - timedelta(minutes=1)
+    db.commit()
+    assert event.post(REMOVE, headers=headers, data=CONFIRM).status_code == 403
+    assert db.get(ContestProblem, (1, 2))
+
+
+def test_school_manager_can_restore_only_own_private_round_problem(db, event):
+    group = db.get(Group, 1)
+    group.is_school_group = True
+    group.owner_id = 1
+    db.add(GroupContest(contest_id=1, group_id=1, title="Class round"))
+    db.query(Submission).filter_by(contest_id=1, problem_id=2).delete()
+    task = db.get(Problem, 2)
+    task.origin_type, task.origin_group_id = "group_contest", 1
+    task.is_public, task.is_contest_only = False, True
+    task.display_code = "old-B"
+    db.commit()
+    headers = login(event)
+    db.get(Contest, 1).is_exam_mode = True
+    db.commit()
+    assert event.post(REMOVE, headers=headers, data=CONFIRM).status_code == 403
+    db.get(Contest, 1).is_exam_mode = False
+    db.commit()
+    assert event.post(REMOVE, headers=headers, data=CONFIRM, follow_redirects=False).status_code == 303
+    db.expire_all()
+    assert db.get(Problem, 2).display_code is None
+    catalog = "/contests/1/manage?tab=add-problem"
+    add = "/admin/contests/1/add-existing-problem"
+    assert [p.id for p in event.get(catalog).context["public_problems"]] == [2]
+    task.origin_contest_id = None
+    db.commit()
+    assert event.get(catalog).context["public_problems"] == []
+    assert event.post(add, headers=headers, data={"problem_id": 2}).status_code == 403
+    task.origin_contest_id = 1
+    db.commit()
+    assert event.post(add, headers=headers, data={"problem_id": 2}, follow_redirects=False).status_code == 303
+    db.expire_all()
+    assert db.get(Problem, 2).display_code.endswith("C")

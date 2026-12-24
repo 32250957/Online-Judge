@@ -247,7 +247,8 @@ def test_measurements_rejudge_and_access(api, app_main, db, monkeypatch):
     path = f"/submissions/{sub.id}"
     report = f"/admin/timing?job={job['job_id']}"
     with TestClient(app_main.app) as client:
-        assert "CPU 최대" in client.get("/submissions").text
+        listing = client.get("/submissions").text
+        assert "7 ms" in listing and "CPU 최대" not in listing
         assert "누적 CPU 시간" in client.get(path).text
         payload = client.get("/api" + path + "/status").json()
         assert payload["cpu_peak_ms"] == 7 and "cases" not in payload and "timing" not in payload

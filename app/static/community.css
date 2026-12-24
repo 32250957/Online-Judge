@@ -105,7 +105,7 @@
 .rounds .download-list a.button { display:flex; justify-content:space-between; background:var(--on); color:var(--ink); padding:14px }
 .download-list a::after { content:"→"; color:var(--violet) }
 .task-admin { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:16px; padding:18px 0; align-items:center; border-top:1px solid var(--rule) }
-.task-actions { justify-content:flex-end; font-size:.86rem }
+.task-actions { justify-content:flex-end; font-size:.86rem; max-width: min(54vw, 640px) }
 .task-actions .inline-actions { margin:0; display:flex; align-items:center; gap:6px }
 .rounds .task-actions .inline-actions button[type=submit] { margin:0; white-space:nowrap; padding:8px 12px }
 .task-actions input[type=number] { width:84px }
@@ -118,7 +118,7 @@
 @media(max-width:1080px) {
     .round-grid { grid-template-columns:1fr }
     .task-admin { grid-template-columns:auto minmax(0,1fr) }
-    .task-actions { grid-column:1/-1; justify-content:flex-start }
+    .task-actions { grid-column:1/-1; justify-content:flex-start; max-width:100% }
 }
 @media(max-width:720px) {
     .round-info { grid-template-columns:1fr }

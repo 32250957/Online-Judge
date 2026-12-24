@@ -4,7 +4,9 @@
 <div class="dashboard">
     <section class="hero">
         {% include "partials/cubes.html" %}
+        <div class="xmas-sky" aria-hidden="true"></div>
         <div class="intro">
+            <div class="xmas-greeting">{% if resume %}이어 풀기 · {{ resume.problem_id }}번{% else %}Merry Christmas!{% endif %}</div>
             {% if resume %}
             <div class="kicker">{{ icon('problems') }} 이어 풀기 · {{ resume.problem_id }}번</div>
             <h1 title="{{ resume.title }}">{{ resume.title }}</h1>

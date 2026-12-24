@@ -9,6 +9,9 @@
     const motion = form.elements.motion_enabled;
     const options = document.getElementById('appearance-options');
     function update() {
+        document.getElementById('appearance-motion-label').textContent =
+            theme.value === 'christmas' ? '홈에 눈 내리는 효과' :
+            theme.value === 'pepero' ? '빼빼로가 떠다니는 효과' : '배경 애니메이션';
         options.disabled = theme.value === 'default';
         end.disabled = noEnd.checked;
         end.required = !noEnd.checked;

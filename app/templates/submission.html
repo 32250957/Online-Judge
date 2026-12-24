@@ -17,7 +17,7 @@
         <div>사용자<strong>{{ display_username(submission.user) }}</strong></div>
         <div>언어<strong>{{ language_label(submission.language) }}</strong></div>
         {% set cpu = submission.cpu_peak_ms is not none %}
-        <div id="peak-block" {% if not cpu %}hidden{% endif %}>최대 CPU 시간<strong id="peak-ms">{{ '{:,} ms'.format(submission.cpu_peak_ms) if cpu else '—' }}</strong></div>
+        <div id="peak-block" {% if not cpu %}hidden{% endif %}>실행 시간<strong id="peak-ms">{{ '{:,} ms'.format(submission.cpu_peak_ms) if cpu else '—' }}</strong></div>
         <div><span id="runtime-label">{{ '누적 CPU 시간' if cpu else ('경과 시간 합계' if submission.runtime_ms or code == 'AC' else '실행 시간') }}</span>
             <strong id="runtime-ms">{{ '{:,} ms'.format(submission.runtime_ms) if cpu or submission.runtime_ms or code == 'AC' else '—' }}</strong></div>
         <div>메모리<strong><span id="memory-kb">{{ "{:,}".format(submission.memory_kb or 0) }}</span> KB</strong></div>

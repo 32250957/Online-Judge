@@ -165,3 +165,13 @@ test('simple typed receivers narrow local method suggestions',()=>{
         assert.ok(!words.includes(exclude));
     }
 });
+
+test('Christmas ends on schedule and switches to Pepero without a reload', async () => {
+    const app = page({configured_theme:'christmas', ends_at:new Date(epoch+1000).toISOString()});
+    assert.ok(app.classes.has('event-christmas') && !app.classes.has('event-pepero'));
+    app.advance(1010);
+    assert.ok(!app.classes.has('event-theme') && !app.classes.has('event-christmas'));
+    app.reply({configured_theme:'pepero', server_now:new Date(epoch+1100).toISOString(), color_mode:'dark'});
+    await app.refresh();
+    assert.ok(app.classes.has('event-pepero') && !app.classes.has('event-christmas'));
+});

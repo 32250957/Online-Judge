@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 270" fill="none">
+  <defs>
+    <linearGradient id="pine" x2=".8" y2=".8">
+      <stop stop-color="#93eed0"/><stop offset=".6" stop-color="#2fa686"/><stop offset="1" stop-color="#106358"/>
+    </linearGradient>
+    <radialGradient id="glow"><stop stop-color="#ffdf87" stop-opacity=".52"/><stop offset="1" stop-color="#ffd682" stop-opacity="0"/></radialGradient>
+    <linearGradient id="frost">
+      <stop stop-color="#b8ffeb" stop-opacity="0"/><stop offset="1" stop-color="#d9fff5" stop-opacity=".24"/>
+    </linearGradient>
+    <path id="spark" d="M0-9 2-2 8 0 2 2 0 9-2 2-8 0-2-2Z" fill="#fff0b0"/>
+    <g id="gift">
+      <path d="M0 0 28-10 53-1 25 10Z" fill="#ff9283"/>
+      <path d="M0 0 25 10V37L0 26Z" fill="#d44757"/>
+      <path d="M25 10 53-1V25L25 37Z" fill="#a92645"/>
+      <path d="M12 31V5L41-5M40 30V4L14-5" stroke="#ffda80" stroke-width="5"/>
+      <path d="M26 0C-1-1 14-24 26 0 39-24 54-5 26 0" stroke="#ffedaa" stroke-width="3"/>
+    </g>
+    <g id="bauble"><circle r="7" fill="#ff6270"/><circle cx="-2" cy="-2" r="2.3" fill="#ffe6d5"/></g>
+    <path id="fir" d="M0 0-31 88H-18L-42 132H42L18 88H30Z"/>
+  </defs>
+  <circle cx="205" cy="40" r="61" fill="url(#glow)"/>
+  <g fill="#91e7d2" opacity=".18">
+    <use href="#fir" transform="translate(334 68) scale(1.1)"/><use href="#fir" transform="translate(289 92) scale(.92)"/>
+    <use href="#fir" transform="translate(97 116) scale(.8)"/><use href="#fir" transform="translate(385 120) scale(.85)"/>
+  </g>
+  <path d="M0 224Q84 190 212 205T400 166V270H0Z" fill="url(#frost)"/>
+  <path d="M0 270Q160 172 400 220V270Z" fill="url(#frost)"/>
+  <ellipse cx="208" cy="232" rx="128" ry="14" fill="#042e37" opacity=".36"/>
+  <path fill="#a26449" d="M192 186H218V228H192Z"/>
+  <path d="M205 86 106 189Q206 232 304 189Z" fill="url(#pine)"/>
+  <path d="M138 155Q201 194 272 155L205 96Z" fill="#144c48" opacity=".62"/>
+  <path d="M205 55 126 145Q203 183 284 145Z" fill="url(#pine)"/>
+  <path d="M151 115Q207 144 261 115L205 64Z" fill="#134e46" opacity=".76"/>
+  <path d="M205 37 148 106Q205 133 262 106Z" fill="url(#pine)"/>
+  <path d="M205 37 173 76 190 71 197 79 212 69 231 78Z" fill="#e4fff5"/>
+  <path d="M164 89Q209 118 245 90M145 127Q197 166 265 129M124 171Q205 212 285 170" stroke="#ffe5a0" stroke-width="2.6" stroke-dasharray="1 7" stroke-linecap="round"/>
+  <g fill="#ffe095"><circle cx="209" cy="102" r="5"/><circle cx="167" cy="139" r="5"/><circle cx="254" cy="176" r="6"/>
+    <path d="m205 15 7 14 16 3-12 11 3 16-14-8-14 8 3-16-12-11 16-3Z"/>
+  </g>
+  <use href="#bauble" x="184" y="91"/><use href="#bauble" x="227" y="130"/><use href="#bauble" x="180" y="172"/>
+  <use href="#bauble" x="226" y="193"/>
+  <use href="#gift" transform="translate(245 198) scale(1.16)"/>
+  <use href="#gift" transform="translate(131 211) scale(.83)"/>
+  <use href="#gift" transform="translate(220 222) scale(.68)"/>
+  <use href="#spark" x="106" y="71"/><use href="#spark" x="308" y="50"/><use href="#spark" x="340" y="149"/>
+  <use href="#spark" x="65" y="150"/><use href="#spark" x="262" y="69"/>
+</svg>

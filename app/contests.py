@@ -3,7 +3,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from typing import Optional
 from app import calendar_kst
-from app.models import Contest, ContestProblem, GroupContest, Problem, Submission, User
+from app.models import Contest, ContestEditorial, ContestProblem, ContestQuestion, GroupContest, Problem, Submission, User
 
 
 def contest_status(contest: Contest) -> str:
@@ -102,7 +102,8 @@ def relabel_contest_problems(db: Session, contest_id: int) -> None:
     for index, link in enumerate(links):
         link.order_index = index
         link.label = index_to_label(index)
-        if group_contest is not None and link.problem is not None and getattr(link.problem, "origin_type", "regular") == "group_contest":
+        if (group_contest is not None and link.problem is not None and link.problem.origin_type == "group_contest"
+                and link.problem.origin_contest_id == contest_id):
             link.problem.display_code = build_group_contest_problem_code(group_contest.group_id, contest_id, link.label)
 
 
@@ -112,7 +113,38 @@ def contest_is_closed(contest: Contest) -> bool:
 
 def require_contest_editable(contest: Contest) -> None:
     if contest_is_closed(contest):
-        raise HTTPException(status_code=403, detail="종료된 대회에서는 질문 등록 또는 문제 추가/순서 변경을 할 수 없습니다.")
+        raise HTTPException(status_code=403, detail="종료된 대회에서는 질문 등록 또는 문제 구성 변경을 할 수 없습니다.")
+
+
+def removal_blocks(db: Session, contest_id: int) -> dict[int, str]:
+    """One set of dependency queries for the entire management page, also checked under lock on POST."""
+    reasons = {}
+    for model, reason in ((Submission, "제출 기록"), (ContestQuestion, "질문"), (ContestEditorial, "해설")):
+        query = db.query(model.problem_id).filter(model.contest_id == contest_id, model.problem_id.isnot(None))
+        if model is ContestEditorial:
+            query = query.filter((model.content != "") | (model.image_path != ""))
+        for (pid,) in query.distinct():
+            reasons.setdefault(pid, []).append(reason)
+    return {pid: " · ".join(labels) for pid, labels in reasons.items()}
+
+
+def detach_problem(db: Session, contest: Contest, problem_id: int) -> str:
+    """Caller holds the contest write lock. Keep the source problem and its other uses intact."""
+    link = db.get(ContestProblem, (contest.id, problem_id), with_for_update=True)
+    if link is None:
+        raise HTTPException(404, "이 대회에 등록된 문제가 없습니다.")
+    reason = removal_blocks(db, contest.id).get(problem_id)
+    if reason:
+        raise HTTPException(409, f"연결된 기록이 있어 삭제할 수 없습니다. 기록 종류는 {reason}입니다.")
+    # A cleared editorial can leave an empty row behind.
+    db.query(ContestEditorial).filter_by(contest_id=contest.id, problem_id=problem_id).delete()
+    label = link.label
+    if link.problem.origin_contest_id == contest.id and link.problem.origin_type == "group_contest":
+        link.problem.display_code = None
+    db.delete(link)
+    db.flush()
+    relabel_contest_problems(db, contest.id)
+    return label
 
 
 def add_problem_to_contest(db: Session, contest: Contest, problem: Problem) -> None:
