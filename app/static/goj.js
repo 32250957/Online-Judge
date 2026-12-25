@@ -143,7 +143,7 @@
     }
     const timer = $('#timer[data-start]');
     if (timer) {
-        const { start, end, clock, ended } = timer.dataset;
+        const { clock } = timer.dataset;
         const offset = Number(clock) - Date.now();
         const exam = $('#exam-time');
         const warning = $('#exam-alert');
@@ -154,11 +154,13 @@
                 if (exam) {
                     exam.textContent='시험 종료';
                     warning.textContent='제출이 마감됐어요.';
-                    setTimeout(tick, 1000);
                 }
+                // A last-minute extension may arrive after the old deadline.
+                if (timer.dataset.ended !== '1') setTimeout(tick, 1000);
                 return;
             }
-            const before = now < Number(start);
+            const start = Number(timer.dataset.start);
+            const before = now < start;
             const seconds = Math.floor(((before ? start : timer.dataset.end) - now) / 1000);
             const days = Math.floor(seconds / 86400);
             const hours = Math.floor(seconds / 3600) % 24;

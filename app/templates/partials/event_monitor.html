@@ -17,7 +17,7 @@
     </table></div>
 </section>
 {% if not contest_closed %}
-<script defer src="/static/event-live.js?v=1"></script>
+<script defer src="/static/event-live.js?v=2"></script>
 <div class="round-grid">
 <section class="card"><h2>참가자 공지</h2>
     <form method="post" action="{{ control }}">
@@ -34,6 +34,7 @@
         <input type="number" name="minutes" value="10" required min="1" max="180" aria-label="연장할 시간(분)">
         <button name="action" value="extend">입력한 분만큼 연장</button>
     </form>
+    <p><a class="more" href="?tab=overview#schedule">시작·종료 시각 직접 수정 →</a></p>
     <p class="hint">제출을 중지해도 대회 시간은 계속 흐릅니다.</p>
     <form action="{{ control }}" method="post">
         <button name="action" value="{{ 'resume' if contest.submission_paused else 'pause' }}">{{ '전체 제출 재개' if contest.submission_paused else '전체 제출 중지' }}</button>

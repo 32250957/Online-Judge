@@ -20,10 +20,37 @@
                     <button type="submit">제목 저장</button>
                 </form>
             </section>
-            <section class="card">
-                <h2>일정과 채점</h2>
+            <section class="card" id="schedule">
+                <h2>대회 일정 · KST</h2>
+                {% if request.query_params.get('saved') == 'schedule' %}
+                <p class="round-saved" role="status">일정을 저장했어요. {{ contest_period(contest) }}</p>
+                {% endif %}
+                {% if can_manage_contest and not contest_closed %}
+                <form action="/admin/contests/{{ contest.id }}/settings" method="post">
+                    <input type="hidden" name="schedule_only" value="1">
+                    <input type="hidden" name="prior_start" value="{{ contest.start_time.isoformat() }}">
+                    <input type="hidden" name="prior_end" value="{{ contest.end_time.isoformat() }}">
+                    <label for="schedule-start">시작 시각</label>
+                    <input id="schedule-start" type="datetime-local" name="start_time" value="{{ contest.start_time.strftime('%Y-%m-%dT%H:%M') }}" required>
+                    {% if contest_started %}
+                    <p class="hint">시작 시각은 현재와 첫 제출 시각을 넘길 수 없어요. 변경하면 순위표의 경과 시간과 페널티가 다시 계산됩니다.</p>
+                    {% endif %}
+                    <label for="schedule-end">종료 시각</label>
+                    <input id="schedule-end" type="datetime-local" name="end_time" value="{{ contest.end_time.strftime('%Y-%m-%dT%H:%M') }}" required>
+                    {% if contest_started %}
+                    <p class="hint">현재보다 늦은 시각으로 단축하거나 연장할 수 있어요. 이미 순위표가 동결됐다면 동결 시작 시각을 유지합니다.</p>
+                    {% endif %}
+                    <button type="submit">일정 저장</button>
+                </form>
+                {% else %}
                 <p class="hint">{{ contest_period(contest) }}</p>
+                {% endif %}
+            </section>
+            <section class="card">
+                <h2>채점과 공개 설정</h2>
         <form action="/admin/contests/{{ contest.id }}/settings" method="post">
+            <input type="hidden" name="prior_start" value="{{ contest.start_time.isoformat() }}">
+            <input type="hidden" name="prior_end" value="{{ contest.end_time.isoformat() }}">
             {% if group_contest %}
             <p class="hint">그룹 대회의 시험 모드는 생성 시에만 결정됩니다.</p>
             <label><input type="checkbox" name="is_public" {% if contest.is_public %}checked{% endif %}> 그룹 회원에게 공개</label>
@@ -31,15 +58,8 @@
             <label><input type="checkbox" name="hide_ranking" {% if contest.hide_ranking %}checked{% endif %}> 일반 참가자에게 순위표 숨김</label>
             <label><input type="checkbox" name="score_enabled" {% if contest.score_enabled %}checked{% endif %}> 문제별 배점 기능 사용</label>
             <label><input type="checkbox" name="scoreboard_freeze_enabled" {% if contest.scoreboard_freeze_enabled %}checked{% endif %}> 스코어보드 프리즈 사용</label>
-            <label>종료 몇 분 전부터 동결할까요?</label><input type="number" name="scoreboard_freeze_minutes" value="{{ contest.scoreboard_freeze_minutes or 60 }}" min="0" max="10080">
+            <label>종료 몇 분 전부터 동결할까요?</label><input type="number" name="scoreboard_freeze_minutes" value="{{ contest.scoreboard_freeze_minutes or 60 }}" min="0" max="{{ [10080, contest.scoreboard_freeze_minutes or 0]|max }}">
             <p class="hint">종료 전 지정한 시간부터 참가자에게 보이는 순위표 갱신을 멈춥니다.</p>
-            {% if can_manage_contest and not contest_started and not contest_closed %}
-            <hr>
-            <h4>시간 수정</h4>
-            <p class="hint">대회 시작 전까지만 시작/종료 시간을 수정할 수 있습니다.</p>
-            <label>시작 시간</label><input type="datetime-local" name="start_time" value="{{ contest.start_time.strftime('%Y-%m-%dT%H:%M') if contest.start_time else '' }}">
-            <label>종료 시간</label><input type="datetime-local" name="end_time" value="{{ contest.end_time.strftime('%Y-%m-%dT%H:%M') if contest.end_time else '' }}">
-            {% endif %}
             <p class="hint">상세 채점 메시지는 관리자에게만 보이고, 일반 참가자는 실행시간과 메모리만 확인할 수 있습니다.</p>
             <button type="submit">설정 저장</button>
         </form>

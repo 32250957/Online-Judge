@@ -5532,29 +5532,40 @@ def rename_contest(contest_id: int, request: Request, title: str = Form(""), db:
 
 
 @app.post("/admin/contests/{contest_id}/settings")
-def update_contest_settings(contest_id: int, request: Request, is_exam_mode: str | None = Form(None), hide_ranking: str | None = Form(None), is_public: str | None = Form(None), score_enabled: str | None = Form(None), scoreboard_freeze_enabled: str | None = Form(None), scoreboard_freeze_minutes: int = Form(0), start_time: str = Form(""), end_time: str = Form(""), db: Session = Depends(get_db)):
+def update_contest_settings(
+    contest_id: int, request: Request, is_exam_mode: str | None = Form(None),
+    hide_ranking: str | None = Form(None), is_public: str | None = Form(None),
+    score_enabled: str | None = Form(None), scoreboard_freeze_enabled: str | None = Form(None),
+    scoreboard_freeze_minutes: int = Form(0), start_time: str = Form(""), end_time: str = Form(""),
+    prior_start: str = Form(""), prior_end: str = Form(""), schedule_only: bool = Form(False),
+    db: Session = Depends(get_db),
+):
     user = require_login(request, db)
-    contest = db.query(Contest).filter(Contest.id == contest_id).first()
+    contest = db.query(Contest).filter_by(id=contest_id).populate_existing().with_for_update().first()
     if contest is None:
         raise HTTPException(status_code=404, detail="Contest not found")
     require_contest_manager(user, contest, db)
+    if (schedule_only or prior_start or prior_end) and (
+        prior_start != contest.start_time.isoformat() or prior_end != contest.end_time.isoformat()
+    ):
+        raise HTTPException(409, "대회 일정이 변경되었습니다. 새로고침 후 다시 확인해 주세요.")
+
+    if schedule_only or start_time.strip() or end_time.strip():
+        if schedule_only and not (start_time.strip() and end_time.strip()):
+            raise HTTPException(400, "시작과 종료 시각을 모두 입력해 주세요.")
+        new_start = event_ops.schedule_time(start_time, contest.start_time)
+        new_end = event_ops.schedule_time(end_time, contest.end_time)
+        previous = contest_period(contest)
+        live = contest_has_started(contest)
+        event_ops.reschedule(db, contest, new_start, new_end)
+        audit_log(db, request, user, "contest_schedule", "contest", contest.id,
+                  f"{previous} → {contest_period(contest)}")
+        # Legacy pre-start forms submitted schedule and scoring options together.
+        if schedule_only or live:
+            db.commit()
+            return RedirectResponse(f"/contests/{contest_id}/manage?saved=schedule#schedule", status_code=303)
+
     group_contest = db.query(GroupContest).filter(GroupContest.contest_id == contest.id).first()
-
-    # 시작 전 대회는 시간을 수정할 수 있다. 진행 중/종료 대회는 기록 보존을 위해 시간 변경을 막는다.
-    if start_time.strip() or end_time.strip():
-        if contest_has_started(contest) or contest_is_closed(contest):
-            raise HTTPException(status_code=400, detail="시작 전 대회만 시간을 수정할 수 있습니다.")
-        new_start = parse_datetime_local(start_time) if start_time.strip() else contest.start_time
-        new_end = parse_datetime_local(end_time) if end_time.strip() else contest.end_time
-        if new_end <= new_start:
-            raise HTTPException(status_code=400, detail="종료 시간은 시작 시간보다 늦어야 합니다.")
-        if group_contest is not None and contest.is_exam_mode:
-            group = db.query(Group).filter(Group.id == group_contest.group_id).first()
-            if group and group.is_school_group:
-                validate_school_exam_contest_overlap(db, group, new_start, new_end, exclude_contest_id=contest.id)
-        contest.start_time = new_start
-        contest.end_time = new_end
-
     if group_contest is None:
         exam_enabled = is_exam_mode == "on"
         ensure_site_contest_exam_mode_disabled(exam_enabled)
@@ -5612,7 +5623,7 @@ def delete_site_contest(contest_id: int, request: Request, confirm_text: str = F
 def end_contest(contest_id: int, request: Request, confirm_text: str = Form(""), db: Session = Depends(get_db)):
     user = require_login(request, db)
     require_confirm_text(confirm_text, "end_contest")
-    contest = db.query(Contest).filter(Contest.id == contest_id).first()
+    contest = db.query(Contest).filter_by(id=contest_id).populate_existing().with_for_update().first()
     if contest is None:
         raise HTTPException(status_code=404, detail="Contest not found")
     require_contest_manager(user, contest, db)

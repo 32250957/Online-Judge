@@ -340,3 +340,116 @@ def test_school_manager_can_restore_only_own_private_round_problem(db, event):
     assert event.post(add, headers=headers, data={"problem_id": 2}, follow_redirects=False).status_code == 303
     db.expire_all()
     assert db.get(Problem, 2).display_code.endswith("C")
+
+
+def test_live_schedule_preserves_submissions_freeze_and_scoring(event, db, app_main):
+    headers = login(event, "operator")
+    contest = db.get(Contest, 1)
+    current = app_main.now().replace(second=0, microsecond=0)
+    contest.start_time = current - timedelta(hours=1)
+    contest.end_time = current + timedelta(hours=1)
+    contest.score_enabled = contest.hide_ranking = contest.submission_paused = True
+    contest.scoreboard_freeze_enabled = True
+    contest.scoreboard_freeze_minutes = 70
+    db.commit()
+    cutoff = app_main.contest_freeze_start_time(contest)
+    before = app_main.build_contest_rankings(db, contest)[0]["penalty"]
+    page = event.get("/contests/1/manage").text
+    assert 'name="start_time"' in page and 'name="end_time"' in page and "일정 저장" in page
+    fmt = app_main.format_datetime_local
+    route = "/admin/contests/1/settings"
+
+    def form(start, end):
+        return dict(schedule_only="1", prior_start=contest.start_time.isoformat(),
+                    prior_end=contest.end_time.isoformat(), start_time=fmt(start), end_time=fmt(end))
+
+    data = form(contest.start_time - timedelta(minutes=15), current + timedelta(hours=5))
+    assert event.post(route, headers=headers, data=data, follow_redirects=False).status_code == 303
+    assert event.post(route, headers=headers, data=data).status_code == 409
+    db.refresh(contest)
+    assert contest.score_enabled and contest.hide_ranking and contest.submission_paused
+    assert app_main.contest_freeze_start_time(contest) == cutoff
+    assert app_main.build_contest_rankings(db, contest)[0]["penalty"] == before + 3 * 15
+    shorter = current + timedelta(minutes=12)
+    data = form(contest.start_time, shorter)
+    assert event.post(route, headers=headers, data=data, follow_redirects=False).status_code == 303
+    db.refresh(contest)
+    assert contest.end_time == shorter
+    assert app_main.contest_freeze_start_time(contest) == cutoff
+    assert db.query(Submission).filter_by(contest_id=1, result="AC").count() == 3
+    live = event.get("/contests/1/live").json()
+    assert live["start"] == app_main.to_app_epoch_ms(contest.start_time)
+    assert live["end"] == app_main.to_app_epoch_ms(shorter)
+    assert live["period"] == app_main.contest_period(contest)
+    assert db.query(AuditLog).filter_by(action="contest_schedule").count() == 2
+
+
+def test_schedule_rejects_invalid_or_closed_changes(event, db, app_main):
+    route = "/admin/contests/1/settings"
+    current = app_main.now().replace(second=0, microsecond=0)
+    fmt = app_main.format_datetime_local
+    future = fmt(current + timedelta(minutes=15))
+    with TestClient(app_main.app) as student:
+        assert student.post(route, headers=login(student), data=dict(end_time=future)).status_code == 403
+    headers = login(event, "operator")
+    contest = db.get(Contest, 1)
+    old = contest.start_time, contest.end_time
+    db.get(Submission, 1).created_at = app_main.local_to_utc(current - timedelta(minutes=30))
+    db.commit()
+    for data in [dict(start_time=future), dict(end_time="invalid"),
+                 dict(start_time=fmt(current - timedelta(minutes=20))),
+                 dict(end_time=fmt(current - timedelta(minutes=1))),
+                 dict(end_time=fmt(current - timedelta(hours=2)))]:
+        assert event.post(route, headers=headers, data=data).status_code == 400
+    db.refresh(contest)
+    assert (contest.start_time, contest.end_time) == old
+    for ended, end in [(True, old[1]), (False, current - timedelta(minutes=1))]:
+        contest.is_ended, contest.end_time = ended, end
+        db.commit()
+        assert "일정 저장" not in event.get("/contests/1/manage").text
+        assert event.post(route, headers=headers, data=dict(end_time=future)).status_code == 409
+
+
+def test_school_exam_schedule_respects_overlap(event, db, app_main):
+    headers = login(event, "operator")
+    db.get(Group, 1).is_school_group = True
+    contest = db.get(Contest, 1)
+    contest.is_exam_mode = True
+    other_start = contest.end_time.replace(second=0, microsecond=0) + timedelta(minutes=30)
+    db.add(Contest(id=2, title="Other", description="", start_time=other_start,
+                   end_time=other_start + timedelta(hours=1), is_exam_mode=True))
+    db.flush()
+    db.add_all([GroupContest(group_id=1, contest_id=i, title="Exam") for i in (1, 2)])
+    db.commit()
+    route = "/admin/contests/1/settings"
+    for extra, status in [(1, 400), (0, 303)]:
+        end = app_main.format_datetime_local(other_start + timedelta(minutes=extra))
+        assert event.post(route, headers=headers, data=dict(end_time=end), follow_redirects=False).status_code == status
+    db.refresh(contest)
+    assert contest.is_exam_mode and contest.is_public and contest.end_time == other_start
+
+
+def test_schedule_before_start_and_concurrent_extension(event, db, app_main):
+    headers = login(event, "operator")
+    route = "/admin/contests/1/settings"
+    start = app_main.now().replace(second=0, microsecond=0) + timedelta(hours=2)
+    contest = Contest(id=2, title="Upcoming", description="", start_time=start,
+                      end_time=start + timedelta(hours=1), hide_ranking=True)
+    db.add(contest)
+    db.commit()
+    fmt = app_main.format_datetime_local
+    data = dict(schedule_only="1", prior_start=start.isoformat(), prior_end=contest.end_time.isoformat(),
+                start_time=fmt(start + timedelta(minutes=10)), end_time=fmt(start + timedelta(minutes=40)))
+    assert event.post("/admin/contests/2/settings", headers=headers, data=data, follow_redirects=False).status_code == 303
+    db.refresh(contest)
+    assert contest.hide_ranking and fmt(contest.start_time) == data["start_time"]
+    live = db.get(Contest, 1)
+    old_end = live.end_time
+    stale = dict(prior_start=live.start_time.isoformat(), prior_end=old_end.isoformat())
+    assert event.post("/admin/contests/1/control", headers=headers, follow_redirects=False,
+                      data=dict(action="extend", prior_end=old_end.isoformat(), minutes=20)).status_code == 303
+    assert event.post(route, headers=headers, data=dict(stale, hide_ranking="on")).status_code == 409
+    assert event.post(route, headers=headers, data=dict(stale, schedule_only="1",
+                      start_time=fmt(live.start_time), end_time=fmt(old_end))).status_code == 409
+    db.refresh(live)
+    assert live.end_time == old_end + timedelta(minutes=20) and not live.hide_ranking

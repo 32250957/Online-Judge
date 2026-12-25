@@ -50,6 +50,7 @@ def _contest_ranking_signature(db: Session, contest_id: int) -> tuple:
         int(count_value or 0),
         int(max_id_value or 0),
         int(done_count_value or 0),
+        contest.start_time,
         bool(getattr(contest, "score_enabled", False)),
         bool(getattr(contest, "scoreboard_freeze_enabled", False)),
         int(getattr(contest, "scoreboard_freeze_minutes", 0) or 0),

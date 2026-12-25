@@ -16,6 +16,9 @@
         status.textContent=message;
         status.hidden=!message;
         if (timer) {
+            const period=document.querySelector('[data-contest-period]');
+            if (period && data.period) period.textContent=data.period;
+            if (data.start != null) timer.dataset.start=data.start;
             timer.dataset.end=data.end;
             timer.dataset.ended=data.closed?'1':'0';
         }
