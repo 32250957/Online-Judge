@@ -1,14 +1,16 @@
 """Read-only contest reports and manager-only, audited live controls."""
-from datetime import timedelta
+from datetime import datetime, timedelta
+from math import ceil
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
-from app.calendar_kst import to_app_epoch_ms
-from app.contests import can_submit_in_contest, contest_has_started, contest_is_closed
-from app.contest_scores import contest_scoreboard_frozen_now
+from app.calendar_kst import format_datetime_local, now, parse_datetime_local, to_app_epoch_ms
+from app.time_utils import local_to_utc
+from app.contests import can_submit_in_contest, contest_has_started, contest_is_closed, contest_period
+from app.contest_scores import contest_freeze_start_time
 from app.models import Contest, ContestProblem, ContestQuestion, GroupContest, Submission
 from app.notifications import audit_log
 from app.permissions import (require_contest_manager, require_group_contest_access,
@@ -76,6 +78,45 @@ def check_submission(db, contest_id, problem_id):
         raise HTTPException(409, "현재 제출할 수 없습니다. 대회 공지와 종료 시간을 확인하세요.")
 
 
+def schedule_time(value: str, previous: datetime) -> datetime:
+    # A minute-resolution form must not round an untouched timestamp down.
+    if not value.strip() or value == format_datetime_local(previous):
+        return previous
+    try:
+        return parse_datetime_local(value)
+    except ValueError as exc:
+        raise HTTPException(400, "날짜와 시간을 다시 확인해 주세요.") from exc
+
+
+def reschedule(db: Session, contest: Contest, start: datetime, end: datetime) -> None:
+    """Called with the contest row locked, including for quick extensions."""
+    current = now()
+    if contest.is_ended or contest.end_time <= current:
+        raise HTTPException(409, "종료된 대회는 시간을 변경할 수 없습니다.")
+    if end <= start or end <= current:
+        raise HTTPException(400, "종료 시각은 시작 시각과 현재 시각보다 늦어야 합니다.")
+    live = contest.start_time <= current
+    if live and start > current:
+        raise HTTPException(400, "진행 중인 대회의 시작 시각을 미래로 옮길 수 없습니다.")
+    if start > contest.start_time and db.query(Submission.id).filter(
+        Submission.contest_id == contest.id, Submission.created_at < local_to_utc(start)
+    ).first():
+        raise HTTPException(400, "첫 제출 시각보다 늦게 시작할 수 없습니다.")
+    if contest.is_exam_mode:
+        link = db.query(GroupContest).filter_by(contest_id=contest.id).first()
+        if not link or not link.group:
+            raise HTTPException(409, "시험 분반을 확인할 수 없습니다.")
+        try:
+            validate_school_exam_contest_overlap(db, link.group, start, end, exclude_contest_id=contest.id)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    cutoff = contest_freeze_start_time(contest)
+    if live and cutoff is not None and cutoff <= current and end != contest.end_time:
+        # Never reveal submissions that have already been frozen.
+        contest.scoreboard_freeze_minutes = ceil((end - cutoff).total_seconds() / 60)
+    contest.start_time, contest.end_time = start, end
+
+
 def router(get_db, require_login, get_current_user):
     routes = APIRouter()
 
@@ -90,7 +131,8 @@ def router(get_db, require_login, get_current_user):
         if contest_has_started(contest):
             paused = [link.label for link in contest.problem_links if link.submission_paused]
         return JSONResponse(dict(notice=contest.announcement, paused=contest.submission_paused,
-                                 problems=paused, end=to_app_epoch_ms(contest.end_time),
+                                 problems=paused, period=contest_period(contest),
+                                 start=to_app_epoch_ms(contest.start_time), end=to_app_epoch_ms(contest.end_time),
                                  closed=contest_is_closed(contest)), headers={"Cache-Control":"no-store"})
 
     @routes.post("/admin/contests/{contest_id}/control")
@@ -114,16 +156,7 @@ def router(get_db, require_login, get_current_user):
         elif action == "extend":
             if prior_end != contest.end_time.isoformat() or not 1 <= minutes <= 180:
                 raise HTTPException(409, "종료 시간을 새로 확인하세요. 한 번에 1~180분 연장할 수 있습니다.")
-            end = contest.end_time + timedelta(minutes=minutes)
-            if contest.is_exam_mode:
-                group_event = db.query(GroupContest).filter_by(contest_id=contest.id).first()
-                if not group_event or not group_event.group:
-                    raise HTTPException(409)
-                validate_school_exam_contest_overlap(db, group_event.group, contest.start_time, end,
-                                                     exclude_contest_id=contest.id)
-            if contest_scoreboard_frozen_now(contest):
-                contest.scoreboard_freeze_minutes += minutes
-            contest.end_time = end
+            reschedule(db, contest, contest.start_time, contest.end_time + timedelta(minutes=minutes))
         else:
             raise HTTPException(400)
         audit_log(db, request, user, "contest_"+action, "contest", contest.id,

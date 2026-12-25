@@ -97,7 +97,7 @@
 .rounds.controls .festival .intro p { font-size:.84rem }
 .rounds .banner-fields { grid-template-columns:minmax(0,1fr); min-width:0 }
 .rounds .banner-fields > * { min-width:0; grid-column:1 }
-.rounds .banner-preview { overflow:hidden }
+.rounds .banner-preview { width:100%; overflow:hidden }
 .round-submit { grid-column:1/-1; justify-content:flex-end; gap:22px }
 .rounds .round-submit button[type=submit] { margin:0 }
 .rounds .contest-access { padding-top:20px; margin-top:20px; border-top:1px solid var(--rule) }
