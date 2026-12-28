@@ -90,7 +90,7 @@
 </section>
 <section id="examples" data-panel="problem" data-label="입출력 예제" class="box work-form">
 <h3>입출력 예제</h3>
-<p class="hint">예제 입력과 예제 출력은 --- 줄로 구분합니다. 같은 순서끼리 한 줄의 예제 입력/출력 쌍으로 표시됩니다.</p>
+<p class="hint">여러 예제는 입력과 출력에 각각 --- 줄을 넣어 구분하세요. 입력이 없는 예제는 입력 칸을 비워도 됩니다.</p>
     <label>예제 입력</label><textarea name="sample_inputs">{{ sample_inputs if sample_inputs is defined else '' }}</textarea>
     <label>예제 출력</label><textarea name="sample_outputs">{{ sample_outputs if sample_outputs is defined else '' }}</textarea>
 </section>
@@ -130,8 +130,11 @@
 <section id="test-data" data-panel="problem" data-label="테스트 데이터" class="box work-form">
 <h3>테스트 데이터</h3>
 <label>테스트 입력</label>
-    <p class="hint">여러 테스트 케이스는 줄 하나에 --- 를 넣어 구분합니다. 저장 후 서버 재시작 없이 바로 채점에 반영됩니다.</p>
-    <textarea name="test_inputs" required>{{ test_inputs }}</textarea>
+    <p class="hint">입력이 없는 문제는 입력 칸을 비워 두세요. 여러 건이면 빈 입력도 한 건으로 세므로 입력과 출력 양쪽에 같은 수의 --- 구분선을 남겨 주세요.</p>
+    <textarea name="test_inputs">{{ test_inputs }}</textarea>
+    {% if problem and testcases and not error and not (testcases|selectattr('input')|list) %}
+    <p class="hint">현재 입력이 없는 테스트가 {{ testcases|length }}개입니다. 설정만 바꿀 때는 구분선을 그대로 두세요.</p>
+    {% endif %}
     <label>테스트 출력</label>
     <textarea name="test_outputs" required>{{ test_outputs }}</textarea>
 </section>

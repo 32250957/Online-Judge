@@ -117,7 +117,7 @@ def write_problem_testcases(problem_id: int, cases: list[tuple[str, str]]) -> No
         for old_file in tests_dir.glob("*"):
             old_file.unlink()
         for index, (input_data, output_data) in enumerate(cases, start=1):
-            (tests_dir / f"{index}.in").write_text((input_data or "") + "\n", encoding="utf-8")
+            (tests_dir / f"{index}.in").write_text(input_data + "\n" if input_data else "", encoding="utf-8")
             (tests_dir / f"{index}.out").write_text((output_data or "") + "\n", encoding="utf-8")
 
 
@@ -153,20 +153,37 @@ def split_blocks(text: str) -> list[str]:
     return [block.strip("\n") for block in blocks if block.strip("\n") != ""]
 
 
+def parse_io_pairs(inputs: str, outputs: str, *, examples: bool = False) -> list[tuple[str, str]]:
+    """Keep the position of every input, including EOF-only cases."""
+    def blocks(text: str) -> list[str]:
+        normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+        # Only horizontal whitespace may surround the separator. Never consume another line.
+        return [part.strip("\n") for part in re.split(r"(?m)^[ \t]*---[ \t]*$", normalized)]
+
+    if not inputs.strip("\r\n") and not outputs.strip("\r\n"):
+        if examples:
+            return []
+        raise ValueError("테스트 케이스는 1개 이상 필요합니다.")
+    left, right = blocks(inputs), blocks(outputs)
+    label = "예제" if examples else "테스트 케이스"
+    if len(left) != len(right):
+        raise ValueError(f"{label} 입력 수와 출력 수가 다릅니다. (입력 {len(left)}개, 출력 {len(right)}개)")
+    for index, output in enumerate(right, 1):
+        if not output:
+            raise ValueError(f"{index}번째 {label} 출력이 비어 있습니다.")
+    return list(zip(left, right))
+
+
 def read_problem_examples(problem: Problem) -> tuple[str, str]:
     if not problem or not getattr(problem, "examples", None):
         return "", ""
     return "\n---\n".join(example.input_text for example in problem.examples), "\n---\n".join(example.output_text for example in problem.examples)
 
 
-def save_problem_examples(db: Session, problem: Problem, sample_inputs: str, sample_outputs: str) -> None:
+def save_problem_examples(db: Session, problem: Problem, pairs: list[tuple[str, str]]) -> None:
     for example in list(problem.examples):
         db.delete(example)
-    input_blocks = split_blocks(sample_inputs)
-    output_blocks = split_blocks(sample_outputs)
-    if len(input_blocks) != len(output_blocks):
-        raise ValueError("예제 입력 수와 예제 출력 수가 다릅니다.")
-    for index, (input_text, output_text) in enumerate(zip(input_blocks, output_blocks)):
+    for index, (input_text, output_text) in enumerate(pairs):
         db.add(ProblemExample(problem_id=problem.id, input_text=input_text, output_text=output_text, order_index=index))
 
 
@@ -206,8 +223,14 @@ def problem_title(problem: Problem) -> str:
 
 def save_problem_files(problem_id, title, description, input_description, output_description, time_limit, memory_limit, test_inputs, test_outputs, allowed_languages: str = "python,c,cpp,java"):
     p_dir = problem_dir(problem_id)
-    tests_dir = p_dir / "tests"
-    tests_dir.mkdir(parents=True, exist_ok=True)
+    # A settings-only edit must leave the original filenames, line endings and empty files intact.
+    submitted = tuple(text.replace("\r\n", "\n").replace("\r", "\n") for text in (test_inputs, test_outputs))
+    if not submitted[1] or submitted != read_problem_tests(problem_id):
+        write_problem_testcases(problem_id, parse_io_pairs(*submitted))
+    else:
+        status = testcase_status_for_problem(problem_id)
+        if not status["ok"]:
+            raise ValueError(" / ".join(status["issues"]))
 
     meta = {
         "id": problem_id,
@@ -220,15 +243,6 @@ def save_problem_files(problem_id, title, description, input_description, output
         "allowed_languages": allowed_languages,
     }
     (p_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    input_blocks = split_blocks(test_inputs)
-    output_blocks = split_blocks(test_outputs)
-    if len(input_blocks) != len(output_blocks):
-        raise ValueError("입력 테스트 케이스 수와 출력 테스트 케이스 수가 다릅니다.")
-    if not input_blocks:
-        raise ValueError("테스트 케이스는 1개 이상 필요합니다.")
-
-    write_problem_testcases(problem_id, list(zip(input_blocks, output_blocks)))
 
 
 def validate_submission_payload(language: str, code: str) -> None:

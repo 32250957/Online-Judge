@@ -453,3 +453,61 @@ def test_schedule_before_start_and_concurrent_extension(event, db, app_main):
                       start_time=fmt(live.start_time), end_time=fmt(old_end))).status_code == 409
     db.refresh(live)
     assert live.end_time == old_end + timedelta(minutes=20) and not live.hide_ranking
+
+
+@pytest.mark.parametrize("count", [1, 36])
+def test_admin_edits_no_input_problem_without_rewriting_tests(account, db, app_main, count):
+    from app.cases import read_cases
+    from app.models import ProblemExample
+
+    problem = Problem(id=1109, title="Output only", description="Print OK", input_description="None",
+                      output_description="OK", is_contest_only=True, time_limit=1, memory_limit=128)
+    problem.examples = [ProblemExample(input_text="", output_text="OK", order_index=0)]
+    db.add(problem)
+    db.commit()
+    folder = Path("problems/1109/tests")
+    folder.mkdir(parents=True)
+    for n in range(1, count + 1):
+        (folder / f"{n}.in").write_bytes(b"")
+        (folder / f"{n}.out").write_bytes(b"OK\r\n")
+    before = {p.name: p.read_bytes() for p in folder.iterdir()}
+    assert app_main.testcase_status_for_problem(1109)["ok"]
+    headers = login(account, "operator")
+    path = "/admin/problems/1109/edit"
+    page = account.get(path)
+    assert '<textarea name="test_inputs" required' not in page.text
+    assert f"입력이 없는 테스트가 {count}개" in page.text
+    form = dict(title=problem.title, description=problem.description, input_description="None",
+                output_description="OK", time_limit=3, memory_limit=128, is_judge_ready="on")
+    for field in ("sample_inputs", "sample_outputs", "test_inputs", "test_outputs"):
+        form[field] = page.context[field].replace("\n", "\r\n")
+    assert account.post(path, data=form, headers=headers, follow_redirects=False).status_code == 303
+    db.refresh(problem)
+    assert problem.time_limit == 3 and problem.is_judge_ready
+    assert [(e.input_text, e.output_text) for e in problem.examples] == [("", "OK")]
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == before
+    assert read_cases(1109) == [["", "OK\n"]] * count
+    meta = (folder.parent / "meta.json").read_bytes()
+    for invalid in (dict(test_outputs="A\n---\nB"), dict(sample_inputs="1\n---\n2", test_outputs="changed")):
+        result = account.post(path, headers=headers, data=dict(form, title="invalid", **invalid))
+        assert "입력 수와 출력 수가 다릅니다" in result.text
+        assert (folder.parent / "meta.json").read_bytes() == meta
+        assert {p.name: p.read_bytes() for p in folder.iterdir()} == before
+
+
+def test_empty_inputs_keep_positions_and_real_mismatches_fail(db, app_main):
+    from app.cases import read_cases
+    from app.problem_data import parse_io_pairs
+
+    inputs = "---\r\nabc\r\n --- \r\n---\r\nx\r\n---"
+    outputs = "\n---\n".join("ABCDE")
+    app_main.save_problem_files(2, "test", "p", "i", "o", 1, 128, inputs, outputs)
+    assert read_cases(2) == [["", "A\n"], ["abc\n", "B\n"], ["", "C\n"], ["x\n", "D\n"], ["", "E\n"]]
+    assert parse_io_pairs("", "", examples=True) == []
+    assert parse_io_pairs("", "ok") == [("", "ok")]
+    with pytest.raises(ValueError, match="입력 1개, 출력 2개"):
+        parse_io_pairs("", "a\n---\nb")
+    with pytest.raises(ValueError, match="2번째"):
+        parse_io_pairs("a\n---\nb\n---\nc", "A\n---\n---\nC")
+    with pytest.raises(ValueError):
+        parse_io_pairs("", "")

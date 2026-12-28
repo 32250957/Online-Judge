@@ -106,7 +106,7 @@ from app.problem_data import (
     problem_tag_names, selected_algorithm_tags, active_algorithm_tags, allowed_language_labels,
     append_problem_testcase, clean_problem_title, delete_problem_testcase,
     language_allowed_for_problem, language_options_for_problem, language_time_limit_summary,
-    optional_time_limit, parse_allowed_languages, problem_dir, problem_effective_time_limit,
+    optional_time_limit, parse_allowed_languages, parse_io_pairs, problem_dir, problem_effective_time_limit,
     problem_status_badges, problem_title, read_problem_examples, read_problem_hints,
     read_problem_notes, read_problem_testcases, read_problem_tests, save_problem_examples,
     save_problem_files, save_problem_notes_and_hints, split_blocks, testcase_status_for_problem,
@@ -3902,7 +3902,7 @@ def new_problem_page(request: Request, db: Session = Depends(get_db)):
 
 
 @app.post("/admin/problems/new")
-def create_problem(request: Request, problem_id: int = Form(...), title: str = Form(...), description: str = Form(...), input_description: str = Form(...), output_description: str = Form(...), time_limit: int = Form(...), memory_limit: int = Form(...), python_time_limit: str = Form(""), c_time_limit: str = Form(""), cpp_time_limit: str = Form(""), java_time_limit: str = Form(""), difficulty: str = Form(""), tier: int = Form(0), judge_priority: int = Form(0), algorithm_tags: list[str] = Form([]), source: str = Form(""), problem_author: str = Form(""), error_finder: str = Form(""), typo_finder: str = Form(""), test_inputs: str = Form(...), test_outputs: str = Form(...), sample_inputs: str = Form(""), sample_outputs: str = Form(""), notes_text: str = Form(""), hints_text: str = Form(""), is_public: str | None = Form(None), is_judge_ready: str | None = Form(None), force_private_submission: str | None = Form(None), allowed_languages: str = Form("python,c,cpp,java"), db: Session = Depends(get_db)):
+def create_problem(request: Request, problem_id: int = Form(...), title: str = Form(...), description: str = Form(...), input_description: str = Form(...), output_description: str = Form(...), time_limit: int = Form(...), memory_limit: int = Form(...), python_time_limit: str = Form(""), c_time_limit: str = Form(""), cpp_time_limit: str = Form(""), java_time_limit: str = Form(""), difficulty: str = Form(""), tier: int = Form(0), judge_priority: int = Form(0), algorithm_tags: list[str] = Form([]), source: str = Form(""), problem_author: str = Form(""), error_finder: str = Form(""), typo_finder: str = Form(""), test_inputs: str = Form(""), test_outputs: str = Form(...), sample_inputs: str = Form(""), sample_outputs: str = Form(""), notes_text: str = Form(""), hints_text: str = Form(""), is_public: str | None = Form(None), is_judge_ready: str | None = Form(None), force_private_submission: str | None = Form(None), allowed_languages: str = Form("python,c,cpp,java"), db: Session = Depends(get_db)):
     user = require_admin(request, db)
     if db.query(Problem).filter(Problem.id == problem_id).first():
         return templates.TemplateResponse("problem_form.html", problem_form_context(db, request=request, user=user, error="이미 존재하는 문제 번호입니다.", problem=None, test_inputs=test_inputs, test_outputs=test_outputs, testcases=[], sample_inputs=sample_inputs, sample_outputs=sample_outputs, action="/admin/problems/new", notes_text=notes_text, hints_text=hints_text, selected_tag_keys=set(algorithm_tags or [])))
@@ -3912,6 +3912,7 @@ def create_problem(request: Request, problem_id: int = Form(...), title: str = F
         title = clean_problem_title(title)
         if not title:
             raise ValueError("문제 제목을 입력해 주세요.")
+        examples = parse_io_pairs(sample_inputs, sample_outputs, examples=True)
         save_problem_files(problem_id, title, description, input_description, output_description, time_limit, memory_limit, test_inputs, test_outputs, ",".join(parse_allowed_languages(allowed_languages)))
     except ValueError as e:
         return templates.TemplateResponse("problem_form.html", problem_form_context(db, request=request, user=user, error=str(e), problem=None, test_inputs=test_inputs, test_outputs=test_outputs, testcases=[], sample_inputs=sample_inputs, sample_outputs=sample_outputs, action="/admin/problems/new", notes_text=notes_text, hints_text=hints_text, selected_tag_keys=set(algorithm_tags or [])))
@@ -3944,7 +3945,7 @@ def create_problem(request: Request, problem_id: int = Form(...), title: str = F
     db.add(problem)
     db.flush()
     try:
-        save_problem_examples(db, problem, sample_inputs, sample_outputs)
+        save_problem_examples(db, problem, examples)
         save_problem_notes_and_hints(db, problem, notes_text, hints_text)
     except ValueError as e:
         db.rollback()
@@ -3968,7 +3969,7 @@ def edit_problem_page(problem_id: int, request: Request, db: Session = Depends(g
 
 
 @app.post("/admin/problems/{problem_id}/edit")
-def edit_problem(problem_id: int, request: Request, title: str = Form(...), description: str = Form(...), input_description: str = Form(...), output_description: str = Form(...), time_limit: int = Form(...), memory_limit: int = Form(...), python_time_limit: str = Form(""), c_time_limit: str = Form(""), cpp_time_limit: str = Form(""), java_time_limit: str = Form(""), difficulty: str = Form(""), tier: int = Form(0), judge_priority: int = Form(0), algorithm_tags: list[str] = Form([]), source: str = Form(""), problem_author: str = Form(""), error_finder: str = Form(""), typo_finder: str = Form(""), test_inputs: str = Form(...), test_outputs: str = Form(...), sample_inputs: str = Form(""), sample_outputs: str = Form(""), notes_text: str = Form(""), hints_text: str = Form(""), is_public: str | None = Form(None), is_judge_ready: str | None = Form(None), force_private_submission: str | None = Form(None), allowed_languages: str = Form("python,c,cpp,java"), promote: str | None = Form(None), db: Session = Depends(get_db)):
+def edit_problem(problem_id: int, request: Request, title: str = Form(...), description: str = Form(...), input_description: str = Form(...), output_description: str = Form(...), time_limit: int = Form(...), memory_limit: int = Form(...), python_time_limit: str = Form(""), c_time_limit: str = Form(""), cpp_time_limit: str = Form(""), java_time_limit: str = Form(""), difficulty: str = Form(""), tier: int = Form(0), judge_priority: int = Form(0), algorithm_tags: list[str] = Form([]), source: str = Form(""), problem_author: str = Form(""), error_finder: str = Form(""), typo_finder: str = Form(""), test_inputs: str = Form(""), test_outputs: str = Form(...), sample_inputs: str = Form(""), sample_outputs: str = Form(""), notes_text: str = Form(""), hints_text: str = Form(""), is_public: str | None = Form(None), is_judge_ready: str | None = Form(None), force_private_submission: str | None = Form(None), allowed_languages: str = Form("python,c,cpp,java"), promote: str | None = Form(None), db: Session = Depends(get_db)):
     user = require_login(request, db)
     problem = db.query(Problem).filter(Problem.id == problem_id).first()
     if problem is None:
@@ -3981,6 +3982,7 @@ def edit_problem(problem_id: int, request: Request, title: str = Form(...), desc
         title = clean_problem_title(title)
         if not title:
             raise ValueError("문제 제목을 입력해 주세요.")
+        examples = parse_io_pairs(sample_inputs, sample_outputs, examples=True)
         save_problem_files(problem_id, title, description, input_description, output_description, time_limit, memory_limit, test_inputs, test_outputs, ",".join(parse_allowed_languages(allowed_languages)))
     except ValueError as e:
         return templates.TemplateResponse("problem_form.html", problem_form_context(db, request=request, user=user, error=str(e), problem=problem, test_inputs=test_inputs, test_outputs=test_outputs, testcases=read_problem_testcases(problem.id), sample_inputs=sample_inputs, sample_outputs=sample_outputs, action=f"/admin/problems/{problem.id}/edit", notes_text=read_problem_notes(problem), hints_text=read_problem_hints(problem), selected_tag_keys=set(algorithm_tags or [])))
@@ -4008,7 +4010,7 @@ def edit_problem(problem_id: int, request: Request, title: str = Form(...), desc
         problem.force_private_submission = force_private_submission == "on"
     problem.is_judge_ready = is_judge_ready == "on"
     try:
-        save_problem_examples(db, problem, sample_inputs, sample_outputs)
+        save_problem_examples(db, problem, examples)
         save_problem_notes_and_hints(db, problem, notes_text, hints_text)
     except ValueError as e:
         db.rollback()
@@ -5660,7 +5662,7 @@ def add_existing_problem(contest_id: int, request: Request, problem_id: int = Fo
 
 
 @app.post("/admin/contests/{contest_id}/add-new-problem")
-def add_new_contest_problem(contest_id: int, request: Request, problem_id: str = Form(""), title: str = Form(...), description: str = Form(...), input_description: str = Form(...), output_description: str = Form(...), time_limit: int = Form(2), memory_limit: int = Form(256), python_time_limit: str = Form(""), c_time_limit: str = Form(""), cpp_time_limit: str = Form(""), java_time_limit: str = Form(""), score: int = Form(100), sample_inputs: str = Form(""), sample_outputs: str = Form(""), test_inputs: str = Form(...), test_outputs: str = Form(...), is_judge_ready: str | None = Form("on"), publish_notice_agree: str | None = Form(None), db: Session = Depends(get_db)):
+def add_new_contest_problem(contest_id: int, request: Request, problem_id: str = Form(""), title: str = Form(...), description: str = Form(...), input_description: str = Form(...), output_description: str = Form(...), time_limit: int = Form(2), memory_limit: int = Form(256), python_time_limit: str = Form(""), c_time_limit: str = Form(""), cpp_time_limit: str = Form(""), java_time_limit: str = Form(""), score: int = Form(100), sample_inputs: str = Form(""), sample_outputs: str = Form(""), test_inputs: str = Form(""), test_outputs: str = Form(...), is_judge_ready: str | None = Form("on"), publish_notice_agree: str | None = Form(None), db: Session = Depends(get_db)):
     user = require_login(request, db)
     contest = db.query(Contest).filter(Contest.id == contest_id).with_for_update().first()
     if contest is None:
@@ -5686,7 +5688,11 @@ def add_new_contest_problem(contest_id: int, request: Request, problem_id: str =
     title = clean_problem_title(title)
     if not title:
         raise HTTPException(status_code=400, detail="문제 제목을 입력해 주세요.")
-    save_problem_files(new_problem_id, title, description, input_description, output_description, time_limit, memory_limit, test_inputs, test_outputs)
+    try:
+        examples = parse_io_pairs(sample_inputs, sample_outputs, examples=True)
+        save_problem_files(new_problem_id, title, description, input_description, output_description, time_limit, memory_limit, test_inputs, test_outputs)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     problem = Problem(
         id=new_problem_id,
         title=title,
@@ -5712,7 +5718,7 @@ def add_new_contest_problem(contest_id: int, request: Request, problem_id: str =
     )
     db.add(problem)
     db.flush()
-    save_problem_examples(db, problem, sample_inputs, sample_outputs)
+    save_problem_examples(db, problem, examples)
     add_problem_to_contest(db, contest, problem)
     link = db.query(ContestProblem).filter(ContestProblem.contest_id == contest.id, ContestProblem.problem_id == problem.id).first()
     if link:
