@@ -116,7 +116,7 @@ student02"></textarea>
                     </form>
                 </details>
                 <details class="g-editor"><summary>새 계정 생성 및 일괄 추가</summary>
-                    <p class="hint">승인된 학교 분반 그룹에서는 그룹 소유자/관리자/OJ 관리자가 계정을 생성하면서 그룹에 일괄 추가할 수 있습니다.</p>
+                    <p class="hint">승인된 학교 분반 그룹에서는 그룹 소유자/관리자/OJ 관리자가 계정을 생성하면서 그룹에 일괄 추가할 수 있습니다. 계정별로 다른 임시 비밀번호를 지정하세요. 비밀번호가 없거나 8~128자가 아닌 행은 건너뜁니다.</p>
                     <form action="{{ root }}/members/bulk-create" method="post" enctype="multipart/form-data" onsubmit="return confirmDanger(this, '일괄 생성하겠습니다', 'CSV 내용대로 그룹 회원 계정을 일괄 생성합니다.');">
                         <input type="file" name="csv_file" accept=".csv,text/csv">
                         <p class="hint">또는 아래에 직접 붙여넣을 수 있습니다.</p>

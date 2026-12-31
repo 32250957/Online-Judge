@@ -202,7 +202,7 @@ def test_admin_edit_panels_and_member_boundaries(flow, db):
     page = client.get("/admin/users?member=2").text
     assert '/admin/users/2/delete' in page and '/admin/users/1/delete' not in page
     assert '/admin/users/1/delete' not in client.get("/admin/users?member=1").text
-    client.get("/logout")
+    client.post("/logout")
     csrf(client, "/login")
     client.post("/login", data=dict(username="student", password="test-password"))
     assert client.get("/admin/users?member=1").status_code == 403

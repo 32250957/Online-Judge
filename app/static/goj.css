@@ -991,3 +991,7 @@ body:has(.site-footer)>main { min-height:calc(100svh - 145px) }
 .contest-access form { display:flex; flex-wrap:wrap; align-items:center; gap:14px; padding-top:16px; margin:0 }
 .contest-access form+form { margin-top:16px; border-top:1px solid var(--rule) }
 .contest-access form p { flex:1 1 340px; color:var(--secondary); margin:0 }
+
+.account-list form { margin:0; display:block }
+.account-list form button { display:block; width:100%; padding:9px 12px; border:0; border-radius:7px; color:inherit; background:transparent; font:inherit; font-size:.92rem; text-align:left; cursor:pointer }
+.account-list form button:is(:hover,:focus-visible) { background:var(--on) }

@@ -51,8 +51,17 @@ def add_submission(db, user, problem, contest=None, **kwargs):
 
 
 def request_for(user, method="GET", path="/"):
-    return Request({"type": "http", "method": method, "path": path, "headers": [], "query_string": b"",
+    request = Request({"type": "http", "method": method, "path": path, "headers": [], "query_string": b"",
                     "session": {"user_id": user.id, "credential": credential(user)} if user else {}})
+    if user:
+        from app import access
+        from app.calendar_kst import now, utc_now
+        from sqlalchemy.orm import object_session
+        request.session["login_expires_at"] = (now() + timedelta(hours=1)).isoformat()
+        db = object_session(user)
+        access.issue(db, request, user, utc_now(), 3600)
+        db.commit()
+    return request
 
 
 def test_elapsed_and_ranking_exclude_ce_se(db, app_main):

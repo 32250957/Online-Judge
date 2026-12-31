@@ -38,6 +38,7 @@ from app.models import (
     GroupProblemSet, GroupContest, GroupPractice, GroupProblemSetProblem, GroupPracticeProblem,
     JudgeJob, JudgeLog, AuditLog, ContestEditorial, BoardPost, BoardComment, ProfileAsset,
 )
+from app import access
 from app.security import hash_password, password_hash_needs_upgrade, verify_password
 from app.models import PracticeMark, CodeRun, SiteAppearance, SignupChallenge, StudyEntry
 from app import assessment, timing, status_board, signup, authoring, trials, classroom, class_actions, event_ops
@@ -216,6 +217,7 @@ def delete_user_account(db: Session, target: User) -> None:
     # 소프트 탈퇴 처리: 제출/게시글/댓글은 유지하고, 아이디만 회수 가능하게 변경한다.
     # 화면 표시 이름은 템플릿 헬퍼에서 "탈퇴한 사용자"로 숨긴다.
     db.query(CodeRun).filter_by(user_id=target.id).delete()
+    access.revoke_all(db, target.id)
     target.username = deleted_username_for(target.id)
     target.password_hash = hash_password(uuid.uuid4().hex + uuid.uuid4().hex)
     target.is_admin = False
@@ -378,6 +380,7 @@ def parse_session_expiry(value: str | None) -> Optional[datetime]:
 
 
 templates.env.globals["csrf_input"] = csrf_input
+templates.env.globals["admin_otp_enabled"] = any(k.startswith("OJ_ADMIN_TOTP_") for k in os.environ)
 templates.env.globals["csrf_token"] = csrf_token
 
 RESULT_LABELS = {
@@ -427,6 +430,7 @@ async def security_headers_middleware(request: Request, call_next):
         response.headers["X-Frame-Options"] = "SAMEORIGIN"
         response.headers["Content-Security-Policy"] = "frame-ancestors 'self'"
     else:
+        response.headers["Content-Security-Policy"] = "base-uri 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'none'"
         response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
@@ -514,12 +518,12 @@ def get_current_user(request: Request, db: Session):
     if user_id is None:
         return None
     expires_at = parse_session_expiry(request.session.get("login_expires_at"))
-    if expires_at is not None and expires_at <= now():
+    if expires_at is None or expires_at <= now():
         request.session.clear()
         return None
     user = db.query(User).filter(User.id == user_id).first()
-    if not user or user.is_deleted or not secrets.compare_digest(
-            request.session.get("credential", ""), signup.credential(user)):
+    if (not user or user.is_deleted or not access.current(db, request, user, utc_now())
+            or not secrets.compare_digest(request.session.get("credential", ""), signup.credential(user))):
         request.session.clear()
         return None
     return cleanup_expired_submit_ban(user, db)
@@ -773,6 +777,8 @@ async def school_exam_lock_middleware(request: Request, call_next):
     db = SessionLocal()
     try:
         user = get_current_user(request, db)
+        if user and user.is_admin:
+            access.touch_admin(db, request, utc_now())
         if user and user.must_change_password and path not in {"/change-password", "/logout"}:
             if request.method.upper() == "GET":
                 return RedirectResponse(url="/change-password", status_code=303)
@@ -801,7 +807,7 @@ async def no_store_private_pages_middleware(request: Request, call_next):
     response = await call_next(request)
     path = request.url.path
     content_type = response.headers.get("content-type", "")
-    if not path.startswith("/static/") and ("text/html" in content_type or path in {"/logout"}):
+    if not path.startswith("/static/") and ("text/html" in content_type or path.startswith(("/admin/", "/account/")) or path == "/logout"):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
@@ -821,24 +827,18 @@ async def csrf_protection_middleware(request: Request, call_next):
         expected = request.session.get(CSRF_SESSION_KEY)
         supplied = request.headers.get("X-CSRF-Token")
 
-        # request.form() consumes the ASGI body stream.  We read the body once,
-        # temporarily replay it for token parsing, and replay it again so the
-        # actual route can still receive Form/File parameters normally.
-        body = await request.body()
-
-        async def replay_body():
-            return {"type": "http.request", "body": body, "more_body": False}
-
-        request._receive = replay_body
+        # Starlette forwards the cached body once and preserves disconnect events
+        # for streaming responses. Do not replace the ASGI receive function.
         if supplied is None:
             try:
-                form = await request.form()
-                supplied = form.get(CSRF_FORM_FIELD)
+                await request.body()
+                async with request.form() as form:
+                    supplied = form.get(CSRF_FORM_FIELD)
             except Exception:
                 supplied = None
-        request._receive = replay_body
 
-        if not expected or not supplied or not secrets.compare_digest(str(expected), str(supplied)):
+        if (not expected or not isinstance(supplied, str) or not supplied.isascii()
+                or not secrets.compare_digest(expected, supplied)):
             return HTMLResponse("잘못된 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.", status_code=403)
     return await call_next(request)
 
@@ -1539,6 +1539,7 @@ def register(request: Request, username: str = Form(...), password: str = Form(.
     else:
         account.email = recipient
     db.add(account)
+    access.revoke(db, request)
     try:
         db.commit()
     except IntegrityError:
@@ -1553,11 +1554,23 @@ def login_page(request: Request, db: Session = Depends(get_db)):
     return templates.TemplateResponse("login.html", {"request": request, "user": get_current_user(request, db), "error": request.query_params.get("error", "")})
 
 
+def auth_error(request, wait, user=None):
+    message = (f"로그인 시도가 많습니다. {wait}초 후에 다시 시도해 주세요." if wait else
+               "아이디, 비밀번호 또는 인증 앱 코드를 확인해 주세요.")
+    return templates.TemplateResponse("confirm_admin.html" if user else "login.html",
+        {"request": request, "user": user, "error": message},
+        status_code=429 if wait else 200,
+        headers={"Retry-After": str(wait)} if wait else {})
+
+
 @app.post("/login")
-def login(request: Request, username: str = Form(...), password: str = Form(...), remember_me: Optional[str] = Form(None), db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.username == username).first()
-    if user is None or getattr(user, "is_deleted", False) or not verify_password(password, user.password_hash):
-        return templates.TemplateResponse("login.html", {"request": request, "user": None, "error": "아이디 또는 비밀번호가 올바르지 않습니다."})
+def login(request: Request, username: str = Form(..., max_length=128),
+          password: str = Form(..., max_length=1024), remember_me: Optional[str] = Form(None),
+          otp: str = Form("", max_length=16), db: Session = Depends(get_db)):
+    user, wait = access.authenticate(db, request, username, password, otp, utc_now())
+    if not user:
+        return auth_error(request, wait)
+    access.revoke(db, request)
     if password_hash_needs_upgrade(user.password_hash):
         user.password_hash = hash_password(password)
     old_csrf_token = request.session.get(CSRF_SESSION_KEY)
@@ -1571,8 +1584,11 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
     request.session["credential"] = signup.credential(user)
     request.session["username"] = user.username
     request.session["is_admin"] = user.is_admin
-    request.session["remember_me"] = bool(remember_me)
-    request.session["login_expires_at"] = session_expiry_at(SESSION_REMEMBER_SECONDS if remember_me else SESSION_NORMAL_SECONDS)
+    remember = bool(remember_me) and not user.is_admin
+    lifetime = SESSION_REMEMBER_SECONDS if remember else SESSION_NORMAL_SECONDS
+    request.session["remember_me"] = remember
+    request.session["login_expires_at"] = session_expiry_at(lifetime)
+    access.issue(db, request, user, utc_now(), lifetime)
     ACTIVE_VISITORS[active_user_key(user.id)] = time.time()
     audit_log(db, request, user, "login", "user", user.id, "로그인")
     db.commit()
@@ -1581,9 +1597,44 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
     return RedirectResponse(url="/", status_code=303)
 
 
+def require_fresh_admin(request, db):
+    user = require_admin(request, db)
+    stamp = utc_now()
+    session = access.current(db, request, user, stamp)
+    if not session or stamp - session.confirmed_at >= access.CONFIRM_FOR:
+        raise HTTPException(303, headers={"Location": "/account/confirm"})
+    return user
+
+
+@app.get("/account/confirm")
+def confirm_page(request: Request, db: Session = Depends(get_db)):
+    return templates.TemplateResponse("confirm_admin.html", {"request": request, "user": require_admin(request, db)})
+
+
+@app.post("/account/confirm")
+def confirm_admin(request: Request, password: str = Form(..., max_length=1024),
+                  otp: str = Form("", max_length=16), db: Session = Depends(get_db)):
+    user = require_admin(request, db)
+    verified, wait = access.authenticate(db, request, user.username, password, otp, utc_now(), expected_id=user.id)
+    if not verified:
+        return auth_error(request, wait, user)
+    # Rotate rather than elevating a copy of the original cookie.
+    user = require_admin(request, db)
+    stamp = utc_now()
+    session = access.current(db, request, user, stamp)
+    if not session:
+        raise HTTPException(401)
+    remaining = (session.expires_at - stamp).total_seconds()
+    access.revoke(db, request)
+    access.issue(db, request, user, stamp, remaining)
+    audit_log(db, request, user, "admin_reauth", "user", user.id, "관리자 본인 확인")
+    db.commit()
+    return RedirectResponse("/account/email?confirmed=1", 303)
+
+
 def account_page(request, user=None, **state):
     return templates.TemplateResponse("account.html", {
-        "request": request, "user": user, "eligible": signup.verified_account(user), **state},
+        "request": request, "user": user, "eligible": signup.verified_account(user), "has_factor": bool(user and access.factor_key(user)), **state},
         headers={"Cache-Control": "no-store"})
 
 
@@ -1625,6 +1676,8 @@ def reset_password(request: Request, tasks: BackgroundTasks, username: str = For
     if (action != "confirm" or not signup.verified_account(target) or not signup.consume(
             db, recipient, "reset", code, utc_now(), binding=signup.credential(target))):
         return account_page(request, error="계정 정보와 인증번호를 확인하거나 다시 요청해 주세요.", **state)
+    access.revoke_all(db, target.id)
+    access.revoke(db, request)
     target.password_hash = hash_password(new_password)
     audit_log(db, request, target, "password_recovered", "user", target.id, "이메일 인증 후 비밀번호 재설정")
     db.commit()
@@ -1665,6 +1718,7 @@ def change_email(request: Request, action: str = Form(...), email: str = Form(..
     if db.query(User).filter(func.lower(User.email) == recipient).first():
         db.commit()
         return account_page(request, user, error="이미 사용 중인 이메일입니다.")
+    access.revoke_all(db, user.id)
     user.email, user.email_verified_at = recipient, utc_now()
     user.password_hash = hash_password(password)  # Rotate the session binding even on a later change back.
     audit_log(db, request, user, "email_changed", "user", user.id, "인증 이메일 변경")
@@ -1686,6 +1740,8 @@ def change_password_page(request: Request, db: Session = Depends(get_db)):
 @app.post("/change-password")
 def change_password(request: Request, current_password: str = Form(""), new_password: str = Form(...), new_password_confirm: str = Form(...), terms: str = Form(""), rules: str = Form(""), privacy: str = Form(""), db: Session = Depends(get_db)):
     user = require_login(request, db)
+    if user.is_admin and not user.must_change_password:
+        require_fresh_admin(request, db)
     password_error = validate_password_value(new_password)
     if password_error:
         return templates.TemplateResponse("change_password.html", {"request": request, "user": user, "error": password_error})
@@ -1699,19 +1755,29 @@ def change_password(request: Request, current_password: str = Form(""), new_pass
                 "request": request, "user": user, "error": "가입 안내와 약관을 모두 확인해 주세요."})
         user.policy_version = signup.VERSION
         user.policy_accepted_at = utc_now()
+    access.revoke_all(db, user.id)
     user.password_hash = hash_password(new_password)
     user.must_change_password = False
     request.session["credential"] = signup.credential(user)
+    remaining = (parse_session_expiry(request.session["login_expires_at"]) - now()).total_seconds()
+    access.issue(db, request, user, utc_now(), max(0, remaining))
     db.commit()
     return RedirectResponse(url="/", status_code=303)
 
 
-@app.get("/logout")
+@app.post("/logout")
+@app.post("/account/logout-all")
 def logout(request: Request, db: Session = Depends(get_db)):
     user = get_current_user(request, db)
     lock = get_active_school_exam_lock(db, user)
     if lock is not None:
         return RedirectResponse(url=f"/contests/{lock['contest'].id}", status_code=303)
+    if user and request.url.path == "/account/logout-all":
+        access.revoke_all(db, user.id)
+        audit_log(db, request, user, "logout_all", "user", user.id, "모든 기기 로그아웃")
+    else:
+        access.revoke(db, request)
+    db.commit()
     unregister_active_visitor(request)
     request.session.clear()
     response = RedirectResponse(url="/", status_code=303)
@@ -3036,7 +3102,7 @@ def restore_backup_zip(db: Session, backup_bytes: bytes, *, progress=None) -> No
         model_by_table = {model.__tablename__: model for model in BACKUP_MODEL_LIST}
         restored = {}
         for table in Base.metadata.sorted_tables:
-            if table.name in {SignupChallenge.__tablename__, CodeRun.__tablename__}:
+            if table.name in {SignupChallenge.__tablename__, CodeRun.__tablename__, *access.TRANSIENT}:
                 restored[table.name] = []
                 continue
             model = model_by_table[table.name]
@@ -3167,9 +3233,9 @@ def admin_backups(request: Request, db: Session = Depends(get_db)):
     })
 
 
-@app.get("/admin/backups/download")
+@app.post("/admin/backups/download")
 def download_full_backup(request: Request, db: Session = Depends(get_db)):
-    require_admin(request, db)
+    require_fresh_admin(request, db)
     created_at = now().strftime("%Y%m%d_%H%M%S")
     filename = f"online_judge_backup_{created_at}.zip"
     return StreamingResponse(
@@ -3181,7 +3247,7 @@ def download_full_backup(request: Request, db: Session = Depends(get_db)):
 
 @app.post("/admin/backups/create")
 def create_saved_backup(request: Request, db: Session = Depends(get_db)):
-    require_admin(request, db)
+    require_fresh_admin(request, db)
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     created_at = now().strftime("%Y%m%d_%H%M%S")
     filename = f"online_judge_backup_{created_at}.zip"
@@ -3189,9 +3255,9 @@ def create_saved_backup(request: Request, db: Session = Depends(get_db)):
     return RedirectResponse(f"/admin/backups?message={urlencode({'': '서버에 백업을 저장했습니다.'})[1:]}", status_code=303)
 
 
-@app.get("/admin/backups/files/{filename}")
+@app.post("/admin/backups/files/{filename}")
 def download_saved_backup(filename: str, request: Request, db: Session = Depends(get_db)):
-    require_admin(request, db)
+    require_fresh_admin(request, db)
     if not re.fullmatch(r"online_judge_backup_\d{8}_\d{6}\.zip", filename):
         raise HTTPException(status_code=400, detail="Invalid backup filename")
     path = (BACKUP_DIR / filename).resolve()
@@ -3206,7 +3272,7 @@ def download_saved_backup(filename: str, request: Request, db: Session = Depends
 
 @app.post("/admin/backups/restore")
 async def restore_backup(request: Request, backup_file: UploadFile = File(...), confirm_text: str = Form(""), db: Session = Depends(get_db)):
-    require_admin(request, db)
+    require_fresh_admin(request, db)
     if confirm_text.strip() != BACKUP_RESTORE_CONFIRM_TEXT:
         return RedirectResponse(f"/admin/backups?error={urlencode({'': '확인 문구가 일치하지 않아 복구를 취소했습니다.'})[1:]}", status_code=303)
     if not backup_file.filename.lower().endswith(".zip"):
@@ -3414,7 +3480,7 @@ def admin_security_create_admin(
     student_id: str = Form(""),
     db: Session = Depends(get_db),
 ):
-    admin = require_admin(request, db)
+    admin = require_fresh_admin(request, db)
     username = username.strip()
     username_error = validate_username_value(username)
     if username_error:
@@ -3441,7 +3507,7 @@ def admin_security_create_admin(
 
 @app.post("/admin/security/users/{user_id}/username")
 def admin_security_update_username(user_id: int, request: Request, username: str = Form(...), db: Session = Depends(get_db)):
-    admin = require_admin(request, db)
+    admin = require_fresh_admin(request, db)
     target = db.query(User).filter(User.id == user_id).first()
     if target is None:
         raise HTTPException(status_code=404, detail="User not found")
@@ -3468,13 +3534,14 @@ def admin_security_update_password(
     force_change: str | None = Form(None),
     db: Session = Depends(get_db),
 ):
-    admin = require_admin(request, db)
+    admin = require_fresh_admin(request, db)
     target = db.query(User).filter(User.id == user_id).first()
     if target is None:
         raise HTTPException(status_code=404, detail="User not found")
     password_error = validate_password_value(new_password)
     if password_error:
         raise HTTPException(status_code=400, detail=password_error)
+    access.revoke_all(db, target.id)
     target.password_hash = hash_password(new_password)
     target.must_change_password = bool(force_change)
     if target.id != admin.id:
@@ -3486,7 +3553,7 @@ def admin_security_update_password(
 
 @app.post("/admin/security/users/{user_id}/admin-role")
 def admin_security_update_admin_role(user_id: int, request: Request, is_admin: str | None = Form(None), db: Session = Depends(get_db)):
-    admin = require_admin(request, db)
+    admin = require_fresh_admin(request, db)
     target = db.query(User).filter(User.id == user_id).first()
     if target is None:
         raise HTTPException(status_code=404, detail="User not found")
@@ -3500,6 +3567,7 @@ def admin_security_update_admin_role(user_id: int, request: Request, is_admin: s
     old = target.is_admin
     target.is_admin = make_admin
     if old != target.is_admin:
+        access.revoke_all(db, target.id)
         audit_log(db, request, admin, "admin_role_change", "user", target.id, f"관리자 권한 변경: {target.username} -> {'관리자' if target.is_admin else '일반'}")
     db.commit()
     return RedirectResponse(url="/admin/security", status_code=303)
@@ -4106,7 +4174,7 @@ def delete_submission_admin(submission_id: int, request: Request, confirm_text: 
 
 @app.post("/admin/problems/{problem_id}/delete")
 def delete_problem_admin(problem_id: int, request: Request, confirm_text: str = Form(""), db: Session = Depends(get_db)):
-    user = require_admin(request, db)
+    user = require_fresh_admin(request, db)
     require_confirm_text(confirm_text, "delete_problem")
     problem = db.query(Problem).filter(Problem.id == problem_id).first()
     if problem is None:
@@ -5609,7 +5677,7 @@ def set_contest_visibility(contest_id: int, request: Request, visibility: str = 
 @app.post("/admin/contests/{contest_id}/delete")
 def delete_site_contest(contest_id: int, request: Request, confirm_text: str = Form(""),
                         db: Session = Depends(get_db)):
-    user = require_admin(request, db)
+    user = require_fresh_admin(request, db)
     require_confirm_text(confirm_text, "delete_contest")
     contest = site_contest_for_update(db, contest_id)
     old_banner = banner_path(contest.id, contest.banner_key)
@@ -5996,6 +6064,7 @@ def bulk_reset_group_member_passwords(group_id: int, request: Request, member_id
             continue
         target = db.query(User).filter(User.id == member_user_id).first()
         if target and not target.is_admin and not target.is_deleted:
+            access.revoke_all(db, target.id)
             target.password_hash = hash_password(new_password)
             target.must_change_password = True
             create_message(db, target.id, "비밀번호 초기화", f"{group.name} 그룹 관리자가 비밀번호를 초기화했습니다. 로그인 후 새 비밀번호로 변경해 주세요.", "notice", related_group_id=group.id)
@@ -6412,7 +6481,7 @@ def admin_update_user_profile(user_id: int, request: Request, full_name: str = F
 
 @app.post("/admin/users/{user_id}/reset-password")
 def admin_reset_user_password(user_id: int, request: Request, new_password: str = Form(...), confirm_text: str = Form(""), db: Session = Depends(get_db)):
-    admin = require_admin(request, db)
+    admin = require_fresh_admin(request, db)
     require_confirm_text(confirm_text, "reset_password")
     target = db.query(User).filter(User.id == user_id).first()
     if target is None:
@@ -6424,6 +6493,7 @@ def admin_reset_user_password(user_id: int, request: Request, new_password: str 
     password_error = validate_password_value(new_password)
     if password_error:
         raise HTTPException(status_code=400, detail=password_error)
+    access.revoke_all(db, target.id)
     target.password_hash = hash_password(new_password)
     target.must_change_password = True
     create_message(db, target.id, "비밀번호 초기화", "관리자가 비밀번호를 초기화했습니다. 로그인 후 비밀번호를 변경해 주세요.", "notice")
@@ -6450,30 +6520,32 @@ def parse_user_bulk_csv(csv_text: str) -> list[dict]:
     reader = csv.DictReader(io.StringIO(csv_text.strip()))
     for row in reader:
         username = (row.get("username") or row.get("아이디") or "").strip()
-        password = (row.get("password") or row.get("비밀번호") or "changeme1234").strip()
+        password = (row.get("password") or row.get("비밀번호") or "").strip()
         full_name = (row.get("full_name") or row.get("name") or row.get("이름") or "").strip()
         student_id = (row.get("student_id") or row.get("학번") or "").strip()
         if username:
-            rows.append({"username": username, "password": password or "changeme1234", "full_name": full_name, "student_id": student_id})
+            rows.append({"username": username, "password": password, "full_name": full_name, "student_id": student_id})
     return rows
 
 
 @app.post("/admin/users/bulk-create")
 def admin_bulk_create_users(request: Request, school_consent: str = Form(""), csv_text: str = Form(""), csv_file: UploadFile | None = File(None), confirm_text: str = Form(""), db: Session = Depends(get_db)):
-    user = require_admin(request, db)
+    user = require_fresh_admin(request, db)
     require_confirm_text(confirm_text, "bulk_create")
     if school_consent != signup.VERSION:
         raise HTTPException(status_code=400, detail="학생 정보 처리 근거와 사전 동의를 확인해 주세요.")
     audit_log(db, request, user, "school_consent", "user", None, f"학생 계정 생성 사전 절차 확인 · {signup.VERSION}")
     created = 0
     skipped = 0
+    seen = set()
     for row in parse_user_bulk_csv(read_csv_text(csv_text, csv_file)):
         if validate_username_value(row["username"]) or validate_password_value(row["password"]):
             skipped += 1
             continue
-        if db.query(User).filter(User.username == row["username"]).first():
+        if row["username"] in seen or db.query(User).filter(User.username == row["username"]).first():
             skipped += 1
             continue
+        seen.add(row["username"])
         db.add(User(username=row["username"], password_hash=hash_password(row["password"]), full_name=row["full_name"], student_id=row["student_id"], must_change_password=True, policy_version="school-pending"))
         created += 1
     db.commit()
@@ -6500,8 +6572,8 @@ def admin_bulk_update_user_profiles(request: Request, csv_text: str = Form(""), 
 
 
 @app.post("/admin/users/bulk-reset-password")
-def admin_bulk_reset_user_passwords(request: Request, user_ids: list[int] = Form([]), new_password: str = Form("changeme1234"), confirm_text: str = Form(""), db: Session = Depends(get_db)):
-    admin = require_admin(request, db)
+def admin_bulk_reset_user_passwords(request: Request, user_ids: list[int] = Form([]), new_password: str = Form(...), confirm_text: str = Form(""), db: Session = Depends(get_db)):
+    admin = require_fresh_admin(request, db)
     require_confirm_text(confirm_text, "bulk_reset")
     password_error = validate_password_value(new_password)
     if password_error:
@@ -6511,6 +6583,7 @@ def admin_bulk_reset_user_passwords(request: Request, user_ids: list[int] = Form
             continue
         target = db.query(User).filter(User.id == user_id).first()
         if target and not getattr(target, "is_deleted", False):
+            access.revoke_all(db, target.id)
             target.password_hash = hash_password(new_password)
             target.must_change_password = True
             create_message(db, target.id, "비밀번호 초기화", "관리자가 비밀번호를 초기화했습니다. 로그인 후 비밀번호를 변경해 주세요.", "notice")
@@ -6520,7 +6593,7 @@ def admin_bulk_reset_user_passwords(request: Request, user_ids: list[int] = Form
 
 @app.post("/admin/users/{user_id}/toggle-admin")
 def toggle_admin(user_id: int, request: Request, db: Session = Depends(get_db)):
-    admin = require_admin(request, db)
+    admin = require_fresh_admin(request, db)
     target = db.query(User).filter(User.id == user_id).first()
     if target is None:
         raise HTTPException(status_code=404, detail="User not found")
@@ -6528,6 +6601,8 @@ def toggle_admin(user_id: int, request: Request, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="탈퇴한 계정은 수정할 수 없습니다.")
     if target.id != admin.id:
         target.is_admin = not target.is_admin
+        access.revoke_all(db, target.id)
+        audit_log(db, request, admin, "admin_role_change", "user", target.id, "관리자 권한 변경")
         db.commit()
     return RedirectResponse(url="/admin/users", status_code=303)
 
@@ -6563,7 +6638,7 @@ def unban_submit(user_id: int, request: Request, db: Session = Depends(get_db)):
 
 @app.post("/admin/users/{user_id}/delete")
 def admin_delete_user(user_id: int, request: Request, confirm_text: str = Form(...), db: Session = Depends(get_db)):
-    admin = require_admin(request, db)
+    admin = require_fresh_admin(request, db)
     target = db.query(User).filter(User.id == user_id).first()
     if target is None:
         raise HTTPException(status_code=404, detail="User not found")

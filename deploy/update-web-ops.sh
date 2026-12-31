@@ -18,7 +18,7 @@ if [[ $(runuser -u postgres -- psql -XAt -v ON_ERROR_STOP=1 -d ojdb \
 fi
 
 # Install new renderer dependencies before replacing any live files.
-/opt/oj/venv/bin/pip install --disable-pip-version-check --only-binary=:all: mistune==3.4.0 Pygments==2.21.0
+/opt/oj/venv/bin/pip install --disable-pip-version-check --only-binary=:all: mistune==3.4.0 Pygments==2.21.0 pyotp==2.9.0
 
 # Keep the previous executables, templates and units in a private rollback tree.
 saved=$(mktemp -d /root/oj-ops-rollback-XXXXXXXX)
@@ -59,12 +59,12 @@ web_files=(
     app/templates/partials/{status_rows,live_notice,event_monitor,question_fields,agreements,round_hero,round_nav,round_discussion,cubes,goj,password,banner_fields,admin_nav}.html
     app/templates/{contest_detail,contest_manage,contests,score_table,group_detail,group_admin,group_content,group_practice_detail,groups,group_form,user_profile}.html
     app/templates/{base,messages,home,index,problem,submission,submissions}.html
-    app/templates/{login,policy,guardians,register,change_password,admin_users,board_list}.html
+    app/templates/{confirm_admin,login,policy,guardians,register,change_password,admin_users,board_list}.html
     app/templates/{admin_algorithm_tags,admin_backups,admin_diagnostics,admin_profile_assets,admin_ratings,admin_security,problem_form}.html
     app/templates/{admin_timing,admin,admin_problems,admin_audit_logs,contest_form}.html
     app/templates/{assessment,growth,classroom,study,account,board_post,group_board_post,admin_notifications}.html
     app/{assessment,status_board,class_actions,event_ops,visitors,accounts,profiles,calendar_kst,problem_data,contest_scores,contests,permissions,practice_board,notifications,grading}.py
-    app/{timing,queue,authoring,classroom,judge_api,trials,main,models,schema,signup}.py tools/oj_ops.py
+    app/{access,timing,queue,authoring,classroom,judge_api,trials,main,models,schema,signup}.py tools/oj_ops.py
 )
 for f in "${web_files[@]}"; do
     replace "$f" "/opt/oj/web/$f" 644
