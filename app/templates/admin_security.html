@@ -10,8 +10,12 @@
 <nav class="work-tabs" data-workspace="account" aria-label="관리자 계정 설정"></nav>
 <section class="box work-form" data-panel="account" id="username" data-label="아이디">
     <h3>아이디 변경</h3>
+    {% set rename_error = request.session.pop('rename_error', None) %}
+    {% if rename_error %}<p class="error-box" role="alert">{{ rename_error }}</p>{% endif %}
     <form action="/admin/security/users/{{ selected.id }}/username" method="post">
-        <label>관리자 아이디<input name="username" value="{{ selected.username }}" required></label>
+        {{ csrf_input(request) }}
+        <p class="hint">영문, 숫자, 밑줄(_) 4~20자. 변경하면 해당 계정의 모든 기기에서 로그아웃됩니다. 등록한 인증 앱은 계속 사용하세요.</p>
+        <label>관리자 아이디<input name="username" value="{{ selected.username }}" pattern="[A-Za-z0-9_]{4,20}" required></label>
         <button type="submit">변경 저장</button>
     </form>
 </section>

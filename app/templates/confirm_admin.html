@@ -10,9 +10,9 @@
         {% if error %}<p class="error-box" role="alert">{{ error }}</p>{% endif %}
         <input type="hidden" autocomplete="username" value="{{ user.username }}">
         {{ password_field("password", "현재 비밀번호", "비밀번호를 입력하세요") }}
-        {% if admin_otp_enabled %}
-        <label for="otp">인증 앱 코드 <small>등록한 관리자만 입력</small></label>
-        <input id="otp" name="otp" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" placeholder="새 코드 6자리">
+        {% if has_otp(user) %}
+        <label for="otp">인증 앱 코드</label>
+        <input id="otp" name="otp" required autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" placeholder="새 코드 6자리">
         {% endif %}
         <button type="submit" class="btn primary">본인 확인</button>
         <a href="/admin">관리자 메뉴로 돌아가기</a>

@@ -89,6 +89,7 @@ def _write_snapshot(root, folder, automatic):
     with dump.open("xb") as f:
         subprocess.run(["pg_dump", "--exclude-table-data=public.code_runs",
                         "--exclude-table-data=public.web_sessions", "--exclude-table-data=public.auth_buckets",
+                        "--exclude-table-data=public.login_challenges",
                         "--exclude-table-data=public.used_factors", "--exclude-table-data=public.signup_challenges", "-Fc", "-d", "ojdb"], stdout=f, check=True)
     require(dump.stat().st_size, "Empty database dump")
     subprocess.run(["pg_restore", "--file=/dev/null", dump], check=True)

@@ -1,5 +1,6 @@
 """Account validation and public identifiers."""
 import re
+from calendar import monthrange
 from sqlalchemy.orm import Session
 from typing import Optional
 from app.models import Group, User
@@ -27,6 +28,20 @@ def validate_username_value(username: str) -> str | None:
         return "아이디에는 " + ACCOUNT_ALLOWED_HINT
     if username.startswith(DELETED_USERNAME_PREFIX):
         return f"{DELETED_USERNAME_PREFIX}로 시작하는 아이디는 사용할 수 없습니다."
+    return None
+
+
+def next_username_change(stamp):
+    """Six calendar months in Korean local time, clamped to the last day."""
+    year, month0 = divmod(stamp.year * 12 + stamp.month - 1 + 6, 12)
+    month = month0 + 1
+    return stamp.replace(year=year, month=month, day=min(stamp.day, monthrange(year, month)[1]))
+
+
+def validate_new_handle(value):
+    # Handles are also public profile URL segments and message recipients.
+    if value.startswith(DELETED_USERNAME_PREFIX) or not re.fullmatch(r"[A-Za-z0-9_]{4,20}", value):
+        return "새 아이디는 영문, 숫자, 밑줄(_)로 4~20자까지 입력해 주세요. 탈퇴 계정용 접두사는 사용할 수 없습니다."
     return None
 
 

@@ -20,18 +20,42 @@
         <button type="submit">정보 저장</button>
     </form>
 </section>
+<section class="box work-form" id="username" data-panel="member" data-label="아이디 변경">
+    <h3>아이디 변경</h3>
+    {% set rename_error = request.session.pop('rename_error', None) %}
+    {% if rename_error %}<p class="error-box" role="alert">{{ rename_error }}</p>{% endif %}
+    {% if item.is_admin %}
+    <a class="button secondary" href="/admin/security?account={{ item.id }}#username">관리자 보안 설정으로 이동</a>
+    {% else %}
+    <p class="hint">관리자 정정은 회원의 6개월 변경 주기에 영향을 주지 않습니다. 변경 시 모든 기기에서 로그아웃되고 회원에게 알림이 전송됩니다.</p>
+    {% if item.username_change_after and item.username_change_after > now %}
+    <p>회원이 직접 바꿀 수 있는 시각 · {{ item.username_change_after|plain_time }} KST</p>
+    {% endif %}
+    <form action="/admin/users/{{ item.id }}/username" method="post">
+        {{ csrf_input(request) }}
+        <label>새 아이디<input name="username" placeholder="영문, 숫자, 밑줄(_) 4~20자" pattern="[A-Za-z0-9_]{4,20}" autocomplete="off" required></label>
+        <button type="submit">아이디 변경</button>
+    </form>
+    {% endif %}
+</section>
 {% if item.id != user.id %}
 <section class="box work-form" id="limits" data-panel="member" data-label="제출 제한">
     <h3>제출 제한</h3>
     {% if item.submit_banned_until and item.submit_banned_until > now %}
     <form action="/admin/users/{{ item.id }}/unban-submit" method="post">
-        <p>{{ item.submit_banned_until|plain_time }}까지 · {{ item.ban_reason or '사유 없음' }}</p>
+        {{ csrf_input(request) }}
+        <p>{{ item.submit_banned_until|plain_time }} KST까지 · {{ item.ban_reason or '사유 없음' }}</p>
         <button type="submit" class="secondary">제한 해제</button>
     </form>
     {% else %}<p class="hint">현재 제한 없이 제출할 수 있어요.</p>{% endif %}
     <form action="/admin/users/{{ item.id }}/ban-submit" method="post">
-        <label>제한 시간(초)<input type="number" name="seconds" value="10" min="1" required></label>
-        <label>제한 사유<input type="text" name="reason"></label>
+        {{ csrf_input(request) }}
+        <p class="hint">일반 문제, 대회, 과제의 제출과 직접 실행에 적용됩니다. 다시 설정하면 현재 시각부터 새 기간이 적용됩니다.</p>
+        <label>제한 시간(초)<input type="number" name="seconds" value="10" min="1" max="31536000" required></label>
+        <div class="limit-presets">{% for seconds, label in [(10, '10초'), (60, '1분'), (600, '10분'), (3600, '1시간'), (86400, '하루'), (604800, '일주일')] %}
+            <button class="secondary" type="button" onclick="this.form.elements.seconds.value={{ seconds }}">{{ label }}</button>
+        {% endfor %}</div>
+        <label>제한 사유<input type="text" name="reason" maxlength="300" placeholder="회원에게 전달할 사유"></label>
         <button type="submit">제한 적용</button>
     </form>
 </section>
@@ -69,6 +93,14 @@
             <input type="text" id="userSearch" placeholder="아이디, 이름, 학번을 입력하세요" oninput="filterUsers()">
         </div>
         <div>
+            <label for="limitFilter">제출 상태</label>
+            <select id="limitFilter" onchange="filterUsers()">
+                <option value="all">전체</option>
+                <option value="limited">제출 제한 중</option>
+                <option value="allowed">제출 가능</option>
+            </select>
+        </div>
+        <div>
             <label>이름 등록 여부</label>
             <select id="fullNameFilter" onchange="filterUsers()">
                 <option value="all">전체</option>
@@ -96,13 +128,21 @@
     <button type="submit" class="danger" form="adminBulkUserForm" formaction="/admin/users/bulk-reset-password">선택 비밀번호 초기화</button>
 </div>
 <div class="card scroll user-list"><table>
-    <thead><tr><th>선택</th><th>번호</th><th>아이디</th><th>상태</th><th>이름/학번</th><th>관리자</th><th>암호 변경</th><th>제출 제한</th><th>관리</th></tr></thead>
+    <thead><tr><th>선택</th><th>번호</th><th>아이디 · 관리</th><th>상태</th><th>이름/학번</th><th>관리자</th><th>암호 변경</th><th>제출 제한</th></tr></thead>
     <tbody>
         {% for item in users %}
-        <tr class="user-row" data-username="{{ item.username|lower }}" data-full-name="{{ item.full_name|lower }}" data-student-id="{{ item.student_id|lower }}" data-user-id="{{ item.id }}" data-has-full-name="{{ '1' if item.full_name else '0' }}" data-has-student-id="{{ '1' if item.student_id else '0' }}">
+        {% set limited = item.submit_banned_until and item.submit_banned_until > now %}
+        <tr class="user-row" data-limit="{{ 'deleted' if item.is_deleted else 'limited' if limited else 'allowed' }}" data-username="{{ item.username|lower }}" data-full-name="{{ item.full_name|lower }}" data-student-id="{{ item.student_id|lower }}" data-user-id="{{ item.id }}" data-has-full-name="{{ '1' if item.full_name else '0' }}" data-has-student-id="{{ '1' if item.student_id else '0' }}">
             <td>{% if item.id != user.id and not item.is_deleted %}<input type="checkbox" name="user_ids" value="{{ item.id }}" form="adminBulkUserForm" aria-label="{{ item.username }} 선택">{% endif %}</td>
             <td>{{ item.id }}</td>
-            <td>{{ item.username }}</td>
+            <td>{% if item.is_deleted %}{{ item.username }}{% else %}
+                <div class="member-shortcuts">
+                    <a href="/admin/users?member={{ item.id }}"><strong>{{ item.username }}</strong> · 관리</a>
+                    {% if item.id != user.id %}
+                    <a class="button secondary" href="/admin/users?member={{ item.id }}#limits">{{ '제한 중 · 해제' if limited else '제출 제한' }}</a>
+                    {% endif %}
+                </div>
+            {% endif %}</td>
             <td>{% if item.is_deleted %}<span class="badge danger">탈퇴</span>{% else %}활성{% endif %}</td>
             <td>{% if not item.is_deleted %}
                 {{ item.full_name or '이름 미등록' }} · {{ item.student_id or '학번 미등록' }}
@@ -115,10 +155,7 @@
                     {{ item.submit_banned_until|plain_time }}까지<br>사유: {{ item.ban_reason if item.ban_reason else "-" }}
                 {% else %}없음{% endif %}
             </td>
-            <td>
-                {% if not item.is_deleted %}<a class="button secondary" href="/admin/users?member={{ item.id }}">관리 →</a>
-                {% else %}–{% endif %}
-            </td>
+
         </tr>
         {% endfor %}
     </tbody>
@@ -148,6 +185,8 @@
     </section>
 <script>
 function userRowMatches(row) {
+    const status = document.getElementById("limitFilter").value;
+    if (status !== "all" && row.dataset.limit !== status) return false;
     const keyword = document.getElementById("userSearch").value.trim().toLowerCase();
     const fullNameFilter = document.getElementById("fullNameFilter").value;
     const studentIdFilter = document.getElementById("studentIdFilter").value;

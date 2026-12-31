@@ -11,7 +11,7 @@ import zipfile
 import uuid
 import time
 import tempfile
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from markupsafe import Markup, escape
@@ -60,6 +60,7 @@ from fastapi.exception_handlers import http_exception_handler
 
 from app.accounts import (
     ACCOUNT_ALLOWED_HINT, ACCOUNT_CHARACTERS, count_active_group_members, csv_display_username,
+    next_username_change, validate_new_handle,
     deleted_username_for, display_username, validate_password_value, validate_username_value,
 )
 from app.calendar_kst import (
@@ -380,7 +381,7 @@ def parse_session_expiry(value: str | None) -> Optional[datetime]:
 
 
 templates.env.globals["csrf_input"] = csrf_input
-templates.env.globals["admin_otp_enabled"] = any(k.startswith("OJ_ADMIN_TOTP_") for k in os.environ)
+templates.env.globals["has_otp"] = lambda user: access.factor_key(user) is not None
 templates.env.globals["csrf_token"] = csrf_token
 
 RESULT_LABELS = {
@@ -423,6 +424,10 @@ templates.env.globals["username_pattern"] = ACCOUNT_CHARACTERS + "{4,20}"
 
 @app.middleware("http")
 async def security_headers_middleware(request: Request, call_next):
+    auth_page = request.url.path in {"/login", "/login/otp", "/register", "/register/send", "/change-password",
+                                     "/account/confirm", "/account/reset", "/account/email"}
+    if auth_page:
+        request.state.auth_nonce = secrets.token_urlsafe(24)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     # Only the authenticated design preview can be embedded by this same OJ.
@@ -432,7 +437,11 @@ async def security_headers_middleware(request: Request, call_next):
     else:
         response.headers["Content-Security-Policy"] = "base-uri 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'none'"
         response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    if auth_page:
+        response.headers["Content-Security-Policy"] += (
+            f"; script-src 'nonce-{request.state.auth_nonce}'; connect-src 'self'; frame-src 'none'"
+        )
+    response.headers["Referrer-Policy"] = "no-referrer" if auth_page else "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     return response
 
@@ -556,6 +565,18 @@ async def custom_http_exception_handler(request: Request, exc: StarletteHTTPExce
             db.close()
         except Exception:
             pass
+    if (request.method == "POST" and "text/html" in request.headers.get("accept", "")
+            and user and exc.status_code in {400, 403, 409, 429}):
+        path = request.url.path
+        destination = None
+        if path == "/account/username" and not user.is_admin:
+            destination = f"/users/{quote(user.username, safe='')}#profile-settings"
+        elif user.is_admin and (match := re.fullmatch(r"/admin/(security/)?users/(\d+)/username", path)):
+            base = "/admin/security?account=" if match[1] else "/admin/users?member="
+            destination = f"{base}{match[2]}#username"
+        if destination:
+            request.session["rename_error"] = str(exc.detail)
+            return RedirectResponse(destination, 303)
     if exc.status_code == 404:
         return templates.TemplateResponse("404.html", {"request": request, "user": user}, status_code=404)
     return await http_exception_handler(request, exc)
@@ -1551,12 +1572,15 @@ def register(request: Request, username: str = Form(...), password: str = Form(.
 
 @app.get("/login", response_class=HTMLResponse)
 def login_page(request: Request, db: Session = Depends(get_db)):
+    if request.session.get("pending_login"):
+        access.cancel_challenge(db, request)
+        db.commit()
     return templates.TemplateResponse("login.html", {"request": request, "user": get_current_user(request, db), "error": request.query_params.get("error", "")})
 
 
 def auth_error(request, wait, user=None):
     message = (f"로그인 시도가 많습니다. {wait}초 후에 다시 시도해 주세요." if wait else
-               "아이디, 비밀번호 또는 인증 앱 코드를 확인해 주세요.")
+               "본인 확인 정보를 확인해 주세요." if user else "아이디 또는 비밀번호를 확인해 주세요.")
     return templates.TemplateResponse("confirm_admin.html" if user else "login.html",
         {"request": request, "user": user, "error": message},
         status_code=429 if wait else 200,
@@ -1566,13 +1590,33 @@ def auth_error(request, wait, user=None):
 @app.post("/login")
 def login(request: Request, username: str = Form(..., max_length=128),
           password: str = Form(..., max_length=1024), remember_me: Optional[str] = Form(None),
-          otp: str = Form("", max_length=16), db: Session = Depends(get_db)):
-    user, wait = access.authenticate(db, request, username, password, otp, utc_now())
+          db: Session = Depends(get_db)):
+    access.cancel_challenge(db, request)
+    user, wait = access.password_check(db, request, username, password, utc_now())
     if not user:
         return auth_error(request, wait)
-    access.revoke(db, request)
     if password_hash_needs_upgrade(user.password_hash):
         user.password_hash = hash_password(password)
+    if access.factor_key(user) is not None:
+        access.begin_challenge(db, request, user, utc_now())
+        return templates.TemplateResponse("login.html", {"request": request, "user": None, "otp_step": True})
+    return complete_login(db, request, user, remember_me)
+
+
+@app.post("/login/otp")
+def login_otp(request: Request, otp: str = Form("", max_length=16), db: Session = Depends(get_db)):
+    user, retry = access.finish_challenge(db, request, otp.strip(), utc_now())
+    if user:
+        return complete_login(db, request, user, False)
+    return templates.TemplateResponse("login.html", {
+        "request": request, "user": None, "otp_step": retry,
+        "error": "인증 앱의 새 코드를 확인해 주세요." if retry else "인증이 만료됐어요. 처음부터 다시 로그인해 주세요.",
+    }, status_code=401)
+
+
+def complete_login(db, request, user, remember_me):
+    access.clear_failures(db, user)
+    access.revoke(db, request)
     old_csrf_token = request.session.get(CSRF_SESSION_KEY)
     old_active_visitor_id = request.session.get(ACTIVE_VISITOR_SESSION_KEY)
     if old_active_visitor_id:
@@ -3505,25 +3549,71 @@ def admin_security_create_admin(
     return RedirectResponse(url="/admin/security", status_code=303)
 
 
-@app.post("/admin/security/users/{user_id}/username")
-def admin_security_update_username(user_id: int, request: Request, username: str = Form(...), db: Session = Depends(get_db)):
-    admin = require_fresh_admin(request, db)
-    target = db.query(User).filter(User.id == user_id).first()
-    if target is None:
-        raise HTTPException(status_code=404, detail="User not found")
-    new_username = username.strip()
-    if len(new_username) < 3:
-        raise HTTPException(status_code=400, detail="아이디는 3자 이상이어야 합니다.")
-    exists = db.query(User).filter(User.username == new_username, User.id != target.id).first()
-    if exists is not None:
-        raise HTTPException(status_code=400, detail="이미 사용 중인 아이디입니다.")
-    old_username = target.username
-    target.username = new_username
-    audit_log(db, request, admin, "admin_username_change", "user", target.id, f"아이디 변경: {old_username} -> {new_username}")
+def rename_account(db, request, actor, target, username, *, self_service):
+    new_name = username.strip()
+    error = validate_new_handle(new_name)
+    if error:
+        raise HTTPException(400, error)
+    old_name = target.username
+    if new_name == old_name:
+        raise HTTPException(400, "현재 아이디와 다른 아이디를 입력해 주세요.")
+    if db.query(User.id).filter(User.username == new_name).first():
+        raise HTTPException(409, "이미 사용 중인 아이디입니다.")
+    if self_service:
+        stamp = now()
+        if target.username_change_after and stamp < target.username_change_after:
+            raise HTTPException(409, f"{format_plain_time(target.username_change_after)} KST부터 변경할 수 있어요.")
+        target.username_change_after = next_username_change(stamp)
+    target.username = new_name
+    try:
+        db.flush()  # Unique constraint also handles concurrent claims.
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "이미 사용 중인 아이디입니다.")
+    access.revoke_all(db, target.id)
+    audit_log(db, request, actor, "username_change" if self_service else "admin_username_change",
+              "user", target.id, f"아이디 변경: {old_name} → {new_name}")
+    create_message(db, target.id, "아이디 변경 안내",
+                   f"{'본인 요청으로' if self_service else '관리자가'} 아이디를 {old_name}에서 {new_name}(으)로 변경했습니다. 다음 로그인부터 새 아이디를 사용하세요.",
+                   "username_change")
     db.commit()
-    if target.id == admin.id:
-        request.session["username"] = target.username
-    return RedirectResponse(url="/admin/security", status_code=303)
+    RANKING_CACHE.clear()
+    if target.id == actor.id:
+        request.session.clear()
+        return RedirectResponse("/login?updated=1", status_code=303)
+    if target.is_admin:
+        return RedirectResponse(f"/admin/security?account={target.id}#username", 303)
+    return RedirectResponse(f"/admin/users?member={target.id}#username", 303)
+
+
+@app.post("/account/username")
+def change_my_username(request: Request, username: str = Form(..., max_length=50),
+                       password: str = Form(..., max_length=1024), db: Session = Depends(get_db)):
+    user = require_login(request, db)
+    if user.is_admin:
+        raise HTTPException(403, "관리자 보안 설정에서 변경해 주세요.")
+    verified, wait = access.authenticate(db, request, user.username, password, "", utc_now(), expected_id=user.id)
+    if not verified:
+        if wait:
+            raise HTTPException(429, f"{wait}초 후 다시 시도해 주세요.", headers={"Retry-After": str(wait)})
+        raise HTTPException(403, "현재 비밀번호를 확인해 주세요.")
+    target = db.query(User).filter_by(id=user.id).populate_existing().with_for_update().one()
+    if target.is_admin or target.is_deleted or not get_current_user(request, db):
+        raise HTTPException(403, "다시 로그인해 주세요.")
+    return rename_account(db, request, target, target, username, self_service=True)
+
+
+@app.post("/admin/security/users/{user_id}/username")
+@app.post("/admin/users/{user_id}/username")
+def admin_security_update_username(user_id: int, request: Request, username: str = Form(..., max_length=50),
+                                   db: Session = Depends(get_db)):
+    admin = require_fresh_admin(request, db)
+    target = db.query(User).filter_by(id=user_id, is_deleted=False).populate_existing().with_for_update().first()
+    if not target:
+        raise HTTPException(404, "활성 회원을 찾을 수 없습니다.")
+    if target.is_admin != request.url.path.startswith("/admin/security/"):
+        raise HTTPException(403, "계정 유형에 맞는 관리 화면을 이용해 주세요.")
+    return rename_account(db, request, admin, target, username, self_service=False)
 
 
 @app.post("/admin/security/users/{user_id}/password")
@@ -6370,7 +6460,7 @@ def user_profile(username: str, request: Request, db: Session = Depends(get_db))
     target = db.query(User).filter(User.username == username).first()
     if target is None:
         raise HTTPException(status_code=404, detail="User not found")
-    return templates.TemplateResponse("user_profile.html", build_user_profile_context(db, request, viewer, target))
+    return templates.TemplateResponse("user_profile.html", build_user_profile_context(db, request, viewer, target, local_now=now(), rename_error=request.session.pop("rename_error", None) if viewer and target.id == viewer.id else None))
 
 
 @app.post("/users/{username}/profile/edit")
@@ -6446,7 +6536,7 @@ def delete_my_account(username: str, request: Request, password: str = Form(...)
     if target.is_admin and db.query(User).filter(User.is_admin == True, User.id != target.id).count() == 0:  # noqa: E712
         raise HTTPException(status_code=400, detail="마지막 관리자 계정은 탈퇴할 수 없습니다.")
     if confirm_text.strip() != "탈퇴하겠습니다.":
-        return templates.TemplateResponse("user_profile.html", build_user_profile_context(db, request, user, target, delete_error="확인 문구를 정확히 입력해야 합니다. 문구: 탈퇴하겠습니다."))
+        return templates.TemplateResponse("user_profile.html", build_user_profile_context(db, request, user, target, local_now=now(), delete_error="확인 문구를 정확히 입력해야 합니다. 문구: 탈퇴하겠습니다."))
     if not verify_password(password, target.password_hash):
         raise HTTPException(status_code=400, detail="비밀번호가 올바르지 않습니다.")
     audit_log(db, request, user, "delete_account", "user", target.id, f"사용자 탈퇴: {target.username}")
@@ -6607,34 +6697,41 @@ def toggle_admin(user_id: int, request: Request, db: Session = Depends(get_db)):
     return RedirectResponse(url="/admin/users", status_code=303)
 
 
+def submission_limit_target(db, admin, user_id):
+    if user_id == admin.id:
+        raise HTTPException(403, "본인 계정의 제출 제한은 변경할 수 없습니다.")
+    target = db.query(User).filter_by(id=user_id, is_deleted=False).with_for_update().first()
+    if not target:
+        raise HTTPException(404, "활성 회원을 찾을 수 없습니다.")
+    return target
+
+
 @app.post("/admin/users/{user_id}/ban-submit")
-def ban_submit(user_id: int, request: Request, seconds: int = Form(...), reason: str = Form(""), db: Session = Depends(get_db)):
+def ban_submit(user_id: int, request: Request, seconds: int = Form(..., ge=1, le=31536000),
+               reason: str = Form("", max_length=300), db: Session = Depends(get_db)):
     admin = require_admin(request, db)
-    target = db.query(User).filter(User.id == user_id).first()
-    if target is None:
-        raise HTTPException(status_code=404, detail="User not found")
-    if getattr(target, "is_deleted", False):
-        raise HTTPException(status_code=400, detail="탈퇴한 계정은 수정할 수 없습니다.")
-    if target.id != admin.id:
-        target.submit_banned_until = now() + timedelta(seconds=seconds)
-        target.ban_reason = reason or f"{seconds}초 제출 제한"
-        create_message(db, target.id, "제출 제한 안내", f"{seconds}초 동안 제출이 제한되었습니다. 사유: {target.ban_reason}", "submit_ban")
+    target = submission_limit_target(db, admin, user_id)
+    target.submit_banned_until = now() + timedelta(seconds=seconds)
+    target.ban_reason = reason.strip() or "사유 없음"
+    summary = f"{format_plain_time(target.submit_banned_until)} KST까지 제출 제한 · {target.ban_reason}"
+    create_message(db, target.id, "제출 제한 안내", summary, "submit_ban")
+    audit_log(db, request, admin, "submit_ban", "user", target.id, summary)
     db.commit()
-    return RedirectResponse(url="/admin/users", status_code=303)
+    return RedirectResponse(f"/admin/users?member={user_id}#limits", 303)
 
 
 @app.post("/admin/users/{user_id}/unban-submit")
 def unban_submit(user_id: int, request: Request, db: Session = Depends(get_db)):
-    require_admin(request, db)
-    target = db.query(User).filter(User.id == user_id).first()
-    if target is None:
-        raise HTTPException(status_code=404, detail="User not found")
-    if getattr(target, "is_deleted", False):
-        raise HTTPException(status_code=400, detail="탈퇴한 계정은 수정할 수 없습니다.")
+    admin = require_admin(request, db)
+    target = submission_limit_target(db, admin, user_id)
+    if target.submit_banned_until and target.submit_banned_until > now():
+        create_message(db, target.id, "제출 제한 해제", "다시 코드를 제출할 수 있습니다.", "submit_ban")
+        audit_log(db, request, admin, "submit_unban", "user", target.id, "제출 제한 해제")
     target.submit_banned_until = None
     target.ban_reason = None
     db.commit()
-    return RedirectResponse(url="/admin/users", status_code=303)
+    return RedirectResponse(f"/admin/users?member={user_id}#limits", 303)
+
 
 @app.post("/admin/users/{user_id}/delete")
 def admin_delete_user(user_id: int, request: Request, confirm_text: str = Form(...), db: Session = Depends(get_db)):
