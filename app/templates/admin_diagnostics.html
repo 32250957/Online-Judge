@@ -11,7 +11,7 @@
         <p class="danger-text">경고 {{ checks.warning_count }}건이 감지되었습니다.</p>
     {% endif %}
     <a class="button" href="/admin/diagnostics.json">JSON으로 보기</a>
-    <a class="button" href="/admin/backups/download">현재 상태 백업 ZIP 다운로드</a>
+    <form method="post" action="/admin/backups/download" class="inline-actions">{{ csrf_input(request) }}<button class="button" type="submit">현재 상태 백업 ZIP 다운로드</button></form>
 </section>
 
 <section class="box" data-panel="diagnostics" id="deployment" data-label="준비 상태">

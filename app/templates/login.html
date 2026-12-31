@@ -6,10 +6,15 @@
     <h1>로그인</h1>
     {% if request.query_params.get('registered') == '1' %}<p role="status">회원가입이 완료됐어요. 새 계정으로 로그인해 주세요.</p>{% endif %}
     <form action="/login" method="post" class="box">
+        {{ csrf_input(request) }}
         {% if error %}<div class="error-box" role="alert">{{ error }}</div>{% endif %}
         <label for="username">아이디</label>
         <input type="text" id="username" name="username" autocomplete="username" placeholder="아이디를 입력하세요" required>
         {{ password_field("password", "비밀번호", "비밀번호를 입력하세요") }}
+        {% if admin_otp_enabled %}
+        <label for="otp">관리자 인증 앱 코드 <small>등록한 관리자만 입력</small></label>
+        <input id="otp" name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" placeholder="숫자 6자리">
+        {% endif %}
         <label class="remember"><input type="checkbox" name="remember_me" value="1"> 로그인 상태 유지</label>
         <button class="btn primary" type="submit">로그인</button>
     </form>

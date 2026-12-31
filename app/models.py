@@ -527,3 +527,29 @@ class CodeRun(Base):
     runtime_ms = Column(Integer)
     memory_kb = Column(Integer)
     truncated = Column(Boolean)
+
+
+class WebSession(Base):
+    """Revocable sessions. Only a keyed digest of the cookie token is persisted."""
+    __tablename__ = "web_sessions"
+    digest = Column(String(64), primary_key=True)
+    user_id = Column(Integer, nullable=False, index=True)
+    admin = Column(Boolean, nullable=False)
+    factor = Column(String(64), nullable=False)
+    expires_at = Column(DateTime, nullable=False, index=True)
+    last_seen = Column(DateTime, nullable=False)
+    confirmed_at = Column(DateTime, nullable=False)
+
+
+class AuthBucket(Base):
+    __tablename__ = "auth_buckets"
+    key = Column(String(64), primary_key=True)
+    attempts = Column(Integer, nullable=False)
+    reset_at = Column(DateTime, nullable=False, index=True)
+    retry_at = Column(DateTime, nullable=False)
+
+
+class UsedFactor(Base):
+    __tablename__ = "used_factors"
+    fingerprint = Column(String(64), primary_key=True)
+    last_step = Column(Integer, nullable=False)

@@ -9,7 +9,7 @@
 <section class="box" data-panel="backups" id="save" data-label="백업 만들기" data-initial>
     <h3>즉시 백업</h3>
     <p class="hint">현재 DB 주요 테이블과 <code>problems/</code>, <code>uploads/</code> 파일을 ZIP으로 묶습니다.</p>
-    <a class="button" href="/admin/backups/download">백업 ZIP 바로 다운로드</a>
+    <form method="post" action="/admin/backups/download" class="inline-actions">{{ csrf_input(request) }}<button class="button" type="submit">백업 ZIP 바로 다운로드</button></form>
     <form method="post" action="/admin/backups/create" style="display:inline-block; margin-left:8px;">
         <button type="submit">서버에 백업 저장</button>
     </form>
@@ -29,7 +29,7 @@
                 <td><code>{{ backup.name }}</code></td>
                 <td>{{ backup.size_mb }} MB</td>
                 <td>{{ backup.modified_at }}</td>
-                <td><a class="button small" href="/admin/backups/files/{{ backup.name }}">다운로드</a></td>
+                <td><form method="post" action="/admin/backups/files/{{ backup.name }}" class="inline-actions">{{ csrf_input(request) }}<button class="button small" type="submit">다운로드</button></form></td>
             </tr>
         {% endfor %}
         </tbody>

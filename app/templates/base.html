@@ -12,7 +12,7 @@
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="icon" type="image/svg+xml" href="/static/goj.svg?v=3">
-    <link rel="stylesheet" href="/static/goj.css?v=5">
+    <link rel="stylesheet" href="/static/goj.css?v=6">
     {% if request.url.path.startswith("/groups") %}<link rel="stylesheet" href="/static/groups.css?v=3">{% endif %}
     <link rel="stylesheet" href="/static/site-appearance.css?v=2">
     <link rel="stylesheet" href="/static/community.css?v=5">
@@ -95,7 +95,7 @@
                 <a href="/messages">메시지함</a>
                 <a href="/study">내 문제집 · 복습</a>
                 <a href="/account/email">계정 보안</a>
-                <a href="/logout">로그아웃</a>
+                <form method="post" action="/logout">{{ csrf_input(request) }}<button type="submit">로그아웃</button></form>
             </div>
         </details>
         {% else %}
