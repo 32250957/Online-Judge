@@ -116,7 +116,7 @@
     <section class="card">
         <div class="g-line"><h2>그룹 회원 {{ members|length }}명</h2>
         {% if membership and membership.role != 'owner' %}
-        <form method="post" action="{{ root }}/leave" onsubmit="return confirm('이 그룹에서 탈퇴할까요?')"><button class="btn danger g-small">그룹 탈퇴</button></form>
+        <form method="post" action="{{ root }}/leave" data-confirm="이 그룹에서 탈퇴할까요?"><button class="btn danger g-small">그룹 탈퇴</button></form>
         {% endif %}</div>
         {% for m in members %}<a class="g-post" href="/users/{{ m.user.username }}"><strong>{{ m.user.username }}</strong><small>{{ {'owner':'소유자','admin':'관리자'}.get(m.role,'회원') }}</small></a>{% endfor %}
     </section>

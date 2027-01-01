@@ -136,7 +136,7 @@ def test_preview_never_saves_or_affects_visitors(db, app_main):
         preview = admin.get("/admin/appearance/preview?theme=pepero&color_mode=dark&motion_enabled=false")
         assert preview.status_code == 200
         assert preview.headers["x-frame-options"] == "SAMEORIGIN"
-        assert preview.headers["content-security-policy"] == "frame-ancestors 'self'"
+        assert "frame-ancestors 'self'" in preview.headers["content-security-policy"]
         assert "event-dark event-still" in preview.text
         assert '"preview": true' in preview.text
         assert "디자인 미리보기" in preview.text

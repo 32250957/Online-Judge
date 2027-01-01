@@ -20,10 +20,13 @@ fi
 # Install new renderer dependencies before replacing any live files.
 /opt/oj/venv/bin/pip install --disable-pip-version-check --only-binary=:all: mistune==3.4.0 Pygments==2.21.0 pyotp==2.9.0
 
+python3 -I deploy/install-math.py /opt/oj/web/app/static
+
 # Keep the previous executables, templates and units in a private rollback tree.
 saved=$(mktemp -d /root/oj-ops-rollback-XXXXXXXX)
 echo "Previous files: $saved"
 paths=()
+nginx_changed=0
 replace() {
     local source=$1 dest=$2 mode=$3
     [[ -f $source && ! -L $dest ]] || return 1
@@ -46,11 +49,16 @@ rollback() {
         fi
     done
     systemctl daemon-reload
+    if (( nginx_changed )); then
+        nginx -t && systemctl reload nginx
+    fi
     systemctl restart oj-web oj-api
     exit 1
 }
 trap rollback ERR
 web_files=(
+    app/static/{admin-danger-confirm.js,math-copy.js}
+    app/templates/{queue_status,worker_status}.html
     app/static/{site-appearance.css,site-appearance.js,admin-appearance.js,christmas.svg}
     app/templates/admin_appearance.html
     app/site_appearance.py
@@ -69,6 +77,21 @@ web_files=(
 for f in "${web_files[@]}"; do
     replace "$f" "/opt/oj/web/$f" 644
 done
+# Preserve Certbot's TLS directives and the operator's other sites. Only
+# update the dedicated GOJ vhost when it matches this installer.
+site=/etc/nginx/sites-available/oj
+if [[ -f "$site" && ! -L "$site" ]] && grep -Fq 'proxy_pass http://127.0.0.1:8000;' "$site"; then
+    if ! grep -Eq '^[[:space:]]*server_tokens[[:space:]]' "$site"; then
+        sed -E '/^[[:space:]]*server_name[[:space:]].*;/i\    server_tokens off;' "$site" > "$saved/oj.conf"
+        if ! cmp -s "$site" "$saved/oj.conf"; then
+            replace "$saved/oj.conf" "$site" "$(stat -c %a "$site")"
+            nginx_changed=1
+            nginx -t
+        fi
+    fi
+else
+    echo 'Custom proxy configuration: review server_tokens separately.'
+fi
 replace deploy/oj /usr/local/sbin/oj 755
 for f in oj-auto-backup.service oj-auto-backup.timer; do
     replace "deploy/$f" "/etc/systemd/system/$f" 644
@@ -78,7 +101,11 @@ systemctl restart oj-web
 curl -fsS --max-time 10 --retry 10 --retry-connrefused --retry-delay 2 http://127.0.0.1:8000/login >/dev/null
 curl -fsS --max-time 10 http://127.0.0.1:8000/ -o "$saved/home-check.html"
 grep -q '/static/goj.css' "$saved/home-check.html"
-for asset in site-appearance.css site-appearance.js admin-appearance.js christmas.svg learning.css status-board.js completion.js workspace.js classroom.js event-live.js reference.js codemirror.js codemirror.css ide.js ide.css authoring.js authoring.css community.css groups.css groups.js goj.css goj-admin.css admin-workspace.js goj.js goj.svg winter.svg; do
+grep -q '/static/mathjax/es5/tex-svg.js' "$saved/home-check.html"
+for page in robots.txt .well-known/security.txt; do
+    curl -fsS --max-time 10 "http://127.0.0.1:8000/$page" >/dev/null
+done
+for asset in mathjax/es5/tex-svg.js mathjax/es5/ui/safe.js admin-danger-confirm.js math-copy.js site-appearance.css site-appearance.js admin-appearance.js christmas.svg learning.css status-board.js completion.js workspace.js classroom.js event-live.js reference.js codemirror.js codemirror.css ide.js ide.css authoring.js authoring.css community.css groups.css groups.js goj.css goj-admin.css admin-workspace.js goj.js goj.svg winter.svg; do
     curl -fsS --max-time 10 "http://127.0.0.1:8000/static/$asset" >/dev/null
 done
 # The web process creates new tables before the private API starts using them.
@@ -88,6 +115,9 @@ status=$(curl --noproxy '*' --cacert /etc/oj/api.crt -sS --max-time 5 --retry 10
     --retry-connrefused --retry-delay 1 -o /dev/null -w '%{http_code}' "https://$api_host:9443/v1/claim")
 [[ "$status" == 401 ]]
 systemctl is-active --quiet oj-api
+if (( nginx_changed )); then
+    systemctl reload nginx
+fi
 trap - ERR
 exec 9>&-
 if [[ ${1:-} == --enable-daily ]]; then

@@ -25,3 +25,8 @@ online_judge_backup*.zip
 api.env
 web.env
 judge.env
+
+# Verified browser distribution installed by deploy/install-math.py
+/app/static/mathjax
+/app/static/mathjax-*/
+/deploy/mathjax/node_modules/

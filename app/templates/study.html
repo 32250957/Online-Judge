@@ -38,7 +38,7 @@
         </div>
         <textarea aria-label="{{ p.id }}번 복습 메모" name="memo" maxlength="4000" rows="2" placeholder="나만 보는 복습 메모">{{ entry.memo }}</textarea>
         <div class="row"><button class="btn" name="action" value="save">메모 저장</button>
-        <button name="action" value="remove" onclick="return confirm('문제집에서 이 문제와 메모를 삭제할까요?')">목록에서 제거</button></div>
+        <button name="action" value="remove" data-confirm="문제집에서 이 문제와 메모를 삭제할까요?">목록에서 제거</button></div>
     </form>
     {% else %}<p class="dim">문제집 이름과 문제 번호를 입력해 첫 문제를 추가해 보세요.</p>{% endfor %}
 </section>

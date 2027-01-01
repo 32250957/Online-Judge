@@ -15,3 +15,13 @@ function confirmDanger(form, phrase, message) {
     input.value = phrase;
     return true;
 }
+
+// Use the actual submitter so keyboard submission and multi-action forms agree.
+document.addEventListener('submit', event => {
+    const form = event.target;
+    const source = event.submitter?.hasAttribute('data-confirm') ? event.submitter : form;
+    const {confirm: message, phrase} = source.dataset;
+    if (!message || event.defaultPrevented) return;
+    const accepted = phrase ? confirmDanger(form, phrase, message) : window.confirm(message);
+    if (!accepted) event.preventDefault();
+}, true);

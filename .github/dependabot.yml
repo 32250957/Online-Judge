@@ -1,0 +1,20 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      web-stack:
+        patterns: ["fastapi", "starlette", "pydantic", "uvicorn"]
+  - package-ecosystem: npm
+    directory: "/deploy/mathjax"
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: mathjax
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly

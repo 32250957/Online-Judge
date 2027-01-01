@@ -82,7 +82,7 @@
         </tbody>
     </table>
 </section>
-<script>
+<script nonce="{{ request.state.script_nonce }}">
 async function refreshWorkerStatus() {
     const response = await fetch('/api/worker/status');
     if (!response.ok) return;

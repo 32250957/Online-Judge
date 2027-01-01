@@ -117,7 +117,7 @@ student02"></textarea>
                 </details>
                 <details class="g-editor"><summary>새 계정 생성 및 일괄 추가</summary>
                     <p class="hint">승인된 학교 분반 그룹에서는 그룹 소유자/관리자/OJ 관리자가 계정을 생성하면서 그룹에 일괄 추가할 수 있습니다. 계정별로 다른 임시 비밀번호를 지정하세요. 비밀번호가 없거나 8~128자가 아닌 행은 건너뜁니다.</p>
-                    <form action="{{ root }}/members/bulk-create" method="post" enctype="multipart/form-data" onsubmit="return confirmDanger(this, '일괄 생성하겠습니다', 'CSV 내용대로 그룹 회원 계정을 일괄 생성합니다.');">
+                    <form action="{{ root }}/members/bulk-create" method="post" enctype="multipart/form-data" data-phrase="일괄 생성하겠습니다" data-confirm="CSV 내용대로 그룹 회원 계정을 일괄 생성합니다.">
                         <input type="file" name="csv_file" accept=".csv,text/csv">
                         <p class="hint">또는 아래에 직접 붙여넣을 수 있습니다.</p>
                         <textarea name="csv_text" class="short-code-textarea" placeholder="username,password,full_name,student_id
@@ -157,7 +157,7 @@ student01,임시비밀번호,홍길동,10101"></textarea>
             <section class="card"><h2>학교 분반</h2>
                 <p class="g-desc">{{ {'approved':'승인 완료','pending':'승인 대기 중','rejected':'신청 거절'}.get(group.school_group_request_status,'일반 그룹입니다.') }}</p>
                 {% if user and user.is_admin and group.is_school_group %}
-                <form action="/admin{{ root }}/school-group/disable" method="post" class="inline-form" onsubmit="return confirm('학교 분반 그룹 설정을 해제할까요?');">
+                <form action="/admin{{ root }}/school-group/disable" method="post" class="inline-form" data-confirm="학교 분반 그룹 설정을 해제할까요?">
                     <button type="submit" class="secondary">학교 분반 그룹 해제</button>
                 </form>
                 {% endif %}
@@ -179,9 +179,9 @@ student01,임시비밀번호,홍길동,10101"></textarea>
                     <form action="{{ root }}/transfer-owner" method="post">
                         <label for="group_admin-5">소유권을 양도할 회원 아이디</label>
                         <input id="group_admin-5" type="text" name="username" required placeholder="현재 그룹 회원 아이디">
-                        <button type="submit" onclick="return confirm('이 회원에게 그룹 소유권을 양도할까요?');">소유권 양도</button>
+                        <button type="submit" data-confirm="이 회원에게 그룹 소유권을 양도할까요?">소유권 양도</button>
                     </form>
-                    <form action="{{ root }}/delete" method="post" onsubmit="return confirm('정말 이 그룹을 삭제할까요? 그룹 문제집/대회/연습 틀과 가입 신청, 관련 메시지도 함께 삭제됩니다.');">
+                    <form action="{{ root }}/delete" method="post" data-confirm="정말 이 그룹을 삭제할까요? 그룹 문제집/대회/연습 틀과 가입 신청, 관련 메시지도 함께 삭제됩니다.">
                         <button type="submit" class="danger-button">그룹 삭제</button>
                     </form>
                 </details>

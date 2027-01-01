@@ -20,7 +20,7 @@ from fastapi import (
     BackgroundTasks, FastAPI, Depends, Request, Form, HTTPException, UploadFile, File, Query,
 )
 from fastapi.responses import (
-    FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse,
+    FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse,
 )
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
@@ -423,30 +423,6 @@ templates.env.globals["username_pattern"] = ACCOUNT_CHARACTERS + "{4,20}"
 
 
 @app.middleware("http")
-async def security_headers_middleware(request: Request, call_next):
-    auth_page = request.url.path in {"/login", "/login/otp", "/register", "/register/send", "/change-password",
-                                     "/account/confirm", "/account/reset", "/account/email"}
-    if auth_page:
-        request.state.auth_nonce = secrets.token_urlsafe(24)
-    response = await call_next(request)
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    # Only the authenticated design preview can be embedded by this same OJ.
-    if getattr(request.state, "appearance_preview", None) is not None:
-        response.headers["X-Frame-Options"] = "SAMEORIGIN"
-        response.headers["Content-Security-Policy"] = "frame-ancestors 'self'"
-    else:
-        response.headers["Content-Security-Policy"] = "base-uri 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'none'"
-        response.headers["X-Frame-Options"] = "DENY"
-    if auth_page:
-        response.headers["Content-Security-Policy"] += (
-            f"; script-src 'nonce-{request.state.auth_nonce}'; connect-src 'self'; frame-src 'none'"
-        )
-    response.headers["Referrer-Policy"] = "no-referrer" if auth_page else "strict-origin-when-cross-origin"
-    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-    return response
-
-
-@app.middleware("http")
 async def collect_slow_requests(request: Request, call_next):
     started = time.perf_counter()
     response = await call_next(request)
@@ -793,7 +769,8 @@ def is_allowed_during_school_exam(lock: dict, path: str, method: str) -> bool:
 @app.middleware("http")
 async def school_exam_lock_middleware(request: Request, call_next):
     path = request.url.path
-    if path.startswith("/static/") or (request.method == "GET" and path in signup.POLICIES):
+    if path.startswith("/static/") or path in {"/robots.txt", "/.well-known/security.txt"} or (
+            request.method == "GET" and path in signup.POLICIES):
         return await call_next(request)
     db = SessionLocal()
     try:
@@ -875,6 +852,55 @@ app.add_middleware(
     same_site="lax",
     https_only=os.getenv("SESSION_COOKIE_SECURE", "0").lower() in {"1", "true", "yes", "on"},
 )
+
+
+# Include CSRF failures and school redirects in the response policy.
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    path = request.url.path
+    auth = path in {"/login", "/login/otp", "/register", "/register/send", "/change-password",
+                    "/account/confirm", "/account/reset", "/account/email"}
+    request.state.auth_page = auth
+    nonce = request.state.script_nonce = secrets.token_urlsafe(24)
+    response = await call_next(request)
+    preview = getattr(request.state, "appearance_preview", None) is not None
+    frame_source = "'self'" if path == "/admin/appearance" else "'none'"
+    ancestors = "'self'" if preview else "'none'"
+    scripts = f"'nonce-{nonce}'" + ("" if auth else " 'self'")
+    response.headers["Content-Security-Policy"] = (
+        f"default-src 'self'; script-src {scripts}; script-src-attr 'none'; "
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
+        "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; "
+        f"frame-src {frame_source}; frame-ancestors {ancestors}"
+    )
+    response.headers["X-Frame-Options"] = "SAMEORIGIN" if preview else "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer" if auth else "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if request.url.scheme == "https":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
+    return response
+
+
+@app.api_route("/.well-known/security.txt", methods=["GET", "HEAD"], include_in_schema=False)
+def public_security_contact():
+    address = signup.address(os.getenv("OJ_SECURITY_EMAIL", signup.CONTACT))
+    if not address:
+        raise HTTPException(503, "Security contact not configured")
+    return PlainTextResponse(
+        f"Contact: mailto:{quote(address, safe='@+')}\n"
+        "Expires: 2027-12-20T00:00:00Z\n"
+        "Preferred-Languages: ko, en\n",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+@app.api_route("/robots.txt", methods=["GET", "HEAD"], include_in_schema=False)
+def crawler_policy():
+    return PlainTextResponse(
+        "User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /account/\n"
+        "Disallow: /messages\nDisallow: /login\nDisallow: /register\n"
+    )
 
 
 def today_start() -> datetime:

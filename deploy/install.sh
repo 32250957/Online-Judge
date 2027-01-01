@@ -46,6 +46,7 @@ if [[ $role == web ]]; then
     /opt/oj/venv/bin/pip install -r requirements.txt
     install -d -m755 /opt/oj/web
     cp -R app tools init_db.py /opt/oj/web/
+    python3 -I deploy/install-math.py /opt/oj/web/app/static
     for name in problems uploads backups; do
         install -d -m700 -o ojweb -g ojweb "/var/lib/oj/web/$name"
     done
