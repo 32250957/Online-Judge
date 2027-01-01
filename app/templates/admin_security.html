@@ -68,7 +68,7 @@
 <div class="box" data-panel="security" id="promote" data-label="관리자 지정">
     <h3>일반 회원을 관리자로 지정</h3>
     <p class="hint">이미 관리자인 계정은 관리자 목록에서 관리합니다.</p>
-    <input type="text" id="securityUserSearch" placeholder="아이디, 이름, 학번 검색" oninput="filterSecurityUsers()">
+    <input type="text" id="securityUserSearch" placeholder="아이디, 이름, 학번 검색">
     <table>
         <thead><tr><th>ID</th><th>아이디</th><th>이름</th><th>학번</th><th>처리</th></tr></thead>
         <tbody>
@@ -92,13 +92,14 @@
     </table>
 </div>
 
-<script>
+<script nonce="{{ request.state.script_nonce }}">
 function filterSecurityUsers() {
     const keyword = document.getElementById("securityUserSearch").value.trim().toLowerCase();
     document.querySelectorAll(".security-user-row").forEach(row => {
         row.style.display = !keyword || row.dataset.search.includes(keyword) ? "" : "none";
     });
 }
+document.getElementById('securityUserSearch').addEventListener('input', filterSecurityUsers);
 </script>
 {% endif %}
 {% endblock %}

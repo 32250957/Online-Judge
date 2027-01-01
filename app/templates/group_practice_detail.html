@@ -21,7 +21,7 @@
                 {% if can_feedback or (membership and membership.role == 'member') %}
                 <form method="post" action="/groups/{{ group.id }}/practices/{{ practice.id }}/class-action">
                     {% if can_feedback %}
-                    <button name="act" value="remind" onclick="return confirm('과제에 한 번도 제출하지 않은 학생에게 알림을 보낼까요?')">미제출 학생에게 알림</button>
+                    <button name="act" value="remind" data-confirm="과제에 한 번도 제출하지 않은 학생에게 알림을 보낼까요?">미제출 학생에게 알림</button>
                     <small>학생별 24시간에 한 번 · 이 과제에서 직접 제출한 기록 기준</small>
                     {% if request.query_params.get('reminded') %}<p role="status">{{ request.query_params.get('reminded')|int }}명에게 알림을 보냈어요.</p>{% endif %}
                     {% elif membership.help_practice_id == practice.id %}
@@ -48,7 +48,7 @@
                     <button type="submit">저장</button>
                 </form>
                 {% if not practice_is_closed(practice) %}
-                <form action="/groups/{{ group.id }}/practices/{{ practice.id }}/end" method="post" onsubmit="return confirm('이 {{ work }}을 지금 종료할까요?');">
+                <form action="/groups/{{ group.id }}/practices/{{ practice.id }}/end" method="post" data-confirm="이 {{ work }}을 지금 종료할까요?">
                     <button type="submit" class="secondary">{{ work }} 수동 종료</button>
                 </form>
                 {% endif %}
@@ -64,7 +64,7 @@
             <small>{{ item.problem_id }}</small>
             <a href="/groups/{{ group.id }}/practices/{{ practice.id }}/problems/{{ item.problem_id }}">{{ problem_title(item.problem) }}</a>
             {% if can_manage and not practice_is_closed(practice) %}
-            <form action="/groups/{{ group.id }}/practices/{{ practice.id }}/items/{{ item.id }}/delete" method="post" onsubmit="return confirm('목록에서 이 문제를 제거할까요?')">
+            <form action="/groups/{{ group.id }}/practices/{{ practice.id }}/items/{{ item.id }}/delete" method="post" data-confirm="목록에서 이 문제를 제거할까요?">
                 <button class="btn g-small danger">제거</button>
             </form>
             {% endif %}
@@ -89,7 +89,7 @@
         <div class="g-flex">
             <a class="button secondary" href="/admin/group-practices/{{ practice.id }}/board.csv">{{ work }} 보드 CSV</a>
             <a class="button secondary" href="/admin/group-practices/{{ practice.id }}/progress.csv">문제별 현황 CSV</a>
-            <form action="/admin/group-practices/{{ practice.id }}/rejudge" method="post" onsubmit="return confirmDanger(this, '재채점하겠습니다', '이 {{ work }} 제출 전체를 재채점 큐에 넣습니다.');"><button type="submit">{{ work }} 제출 재채점</button></form>
+            <form action="/admin/group-practices/{{ practice.id }}/rejudge" method="post" data-phrase="재채점하겠습니다" data-confirm="이 {{ work }} 제출 전체를 재채점 큐에 넣습니다."><button type="submit">{{ work }} 제출 재채점</button></form>
         </div>
         {% endif %}
     </section>

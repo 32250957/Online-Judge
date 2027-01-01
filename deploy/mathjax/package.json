@@ -1,0 +1,7 @@
+{
+  "name": "goj-math",
+  "private": true,
+  "dependencies": {
+    "mathjax": "3.2.2"
+  }
+}

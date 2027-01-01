@@ -155,7 +155,7 @@
                         <button type="submit">저장</button>
                     </form>
                     {% endif %}
-                    <form action="{{ root }}/contests/{{ item.id }}/delete" method="post" class="inline-actions" onsubmit="return confirmDanger(this, '대회를 삭제하겠습니다', '이 그룹 대회와 관련 제출/질문/에디토리얼을 삭제합니다.');">
+                    <form action="{{ root }}/contests/{{ item.id }}/delete" method="post" class="inline-actions" data-phrase="대회를 삭제하겠습니다" data-confirm="이 그룹 대회와 관련 제출/질문/에디토리얼을 삭제합니다.">
                         <button type="submit" class="btn danger">삭제</button>
                     </form>
         </div></details>

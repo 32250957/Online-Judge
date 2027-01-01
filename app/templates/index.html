@@ -67,7 +67,7 @@
                     <td>
                         <div class="management-actions">
                             <a class="button small-button edit-button" href="/admin/problems/{{ problem.id }}/edit">수정</a>
-                            <form action="/admin/problems/{{ problem.id }}/delete" method="post" class="inline-actions" onsubmit="return confirmDanger(this, '문제를 삭제하겠습니다', '문제와 관련 제출/대회 연결/연습 연결을 삭제합니다.');"><button type="submit" class="danger small-button">삭제</button></form>
+                            <form action="/admin/problems/{{ problem.id }}/delete" method="post" class="inline-actions" data-phrase="문제를 삭제하겠습니다" data-confirm="문제와 관련 제출/대회 연결/연습 연결을 삭제합니다."><button type="submit" class="danger small-button">삭제</button></form>
                         </div>
                     </td>
                     {% endif %}

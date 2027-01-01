@@ -53,11 +53,16 @@
         <p class="hint">일반 문제, 대회, 과제의 제출과 직접 실행에 적용됩니다. 다시 설정하면 현재 시각부터 새 기간이 적용됩니다.</p>
         <label>제한 시간(초)<input type="number" name="seconds" value="10" min="1" max="31536000" required></label>
         <div class="limit-presets">{% for seconds, label in [(10, '10초'), (60, '1분'), (600, '10분'), (3600, '1시간'), (86400, '하루'), (604800, '일주일')] %}
-            <button class="secondary" type="button" onclick="this.form.elements.seconds.value={{ seconds }}">{{ label }}</button>
+            <button class="secondary" type="button" data-limit-seconds="{{ seconds }}">{{ label }}</button>
         {% endfor %}</div>
         <label>제한 사유<input type="text" name="reason" maxlength="300" placeholder="회원에게 전달할 사유"></label>
         <button type="submit">제한 적용</button>
     </form>
+    <script nonce="{{ request.state.script_nonce }}">
+    document.querySelectorAll("[data-limit-seconds]").forEach(button => {
+        button.addEventListener("click", () => { button.form.elements.seconds.value = button.dataset.limitSeconds; });
+    });
+    </script>
 </section>
 <section id="access" data-panel="member" data-label="권한과 비밀번호" class="box work-form">
     <h3>관리자 권한</h3>
@@ -90,11 +95,11 @@
     <div class="filter-grid">
         <div>
             <label>아이디/이름/학번 검색</label>
-            <input type="text" id="userSearch" placeholder="아이디, 이름, 학번을 입력하세요" oninput="filterUsers()">
+            <input type="text" id="userSearch" placeholder="아이디, 이름, 학번을 입력하세요">
         </div>
         <div>
             <label for="limitFilter">제출 상태</label>
-            <select id="limitFilter" onchange="filterUsers()">
+            <select id="limitFilter">
                 <option value="all">전체</option>
                 <option value="limited">제출 제한 중</option>
                 <option value="allowed">제출 가능</option>
@@ -102,7 +107,7 @@
         </div>
         <div>
             <label>이름 등록 여부</label>
-            <select id="fullNameFilter" onchange="filterUsers()">
+            <select id="fullNameFilter">
                 <option value="all">전체</option>
                 <option value="present">이름 있음</option>
                 <option value="missing">이름 없음</option>
@@ -110,7 +115,7 @@
         </div>
         <div>
             <label>학번 등록 여부</label>
-            <select id="studentIdFilter" onchange="filterUsers()">
+            <select id="studentIdFilter">
                 <option value="all">전체</option>
                 <option value="present">학번 있음</option>
                 <option value="missing">학번 없음</option>
@@ -120,8 +125,8 @@
 </div>
 <form id="adminBulkUserForm" method="post"></form>
 <div class="card bulk-actions">
-    <button type="button" class="secondary" onclick="selectFilteredUsers(true)">필터 결과 전체 선택</button>
-    <button type="button" class="secondary" onclick="selectFilteredUsers(false)">필터 결과 선택 해제</button>
+    <button type="button" class="secondary" data-select-users="all">필터 결과 전체 선택</button>
+    <button type="button" class="secondary" data-select-users="none">필터 결과 선택 해제</button>
     <span class="hint" id="userFilterCount"></span>
     <input type="password" autocomplete="new-password" required name="new_password" form="adminBulkUserForm" minlength="8" maxlength="128" placeholder="초기화 비밀번호">
     <input name="confirm_text" form="adminBulkUserForm" placeholder="일괄 초기화하겠습니다" aria-label="확인 문구 일괄 초기화하겠습니다 입력" pattern="일괄 초기화하겠습니다" required autocomplete="off">
@@ -183,7 +188,7 @@
             <button type="submit">이름/학번 일괄 등록</button>
         </form>
     </section>
-<script>
+<script nonce="{{ request.state.script_nonce }}">
 function userRowMatches(row) {
     const status = document.getElementById("limitFilter").value;
     if (status !== "all" && row.dataset.limit !== status) return false;
@@ -216,7 +221,14 @@ function selectFilteredUsers(checked) {
         }
     });
 }
-window.addEventListener("DOMContentLoaded", filterUsers);
+document.getElementById("userSearch").addEventListener("input", filterUsers);
+for (const id of ["limitFilter", "fullNameFilter", "studentIdFilter"]) {
+    document.getElementById(id).addEventListener("change", filterUsers);
+}
+document.querySelectorAll("[data-select-users]").forEach(button => {
+    button.addEventListener("click", () => selectFilteredUsers(button.dataset.selectUsers === "all"));
+});
+filterUsers();
 </script>
 {% endif %}
 {% endblock %}

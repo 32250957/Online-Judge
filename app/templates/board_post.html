@@ -14,7 +14,7 @@
                 {% if user and user.is_admin %}<label><input type="checkbox" name="is_pinned" {% if post.is_pinned %}checked{% endif %}> 상단 고정</label>{% endif %}
                 <button type="submit">저장</button>
             </form>
-            <form action="/boards/posts/{{ post.id }}/delete" method="post" onsubmit="return confirm('이 게시글을 삭제할까요?');">
+            <form action="/boards/posts/{{ post.id }}/delete" method="post" data-confirm="이 게시글을 삭제할까요?">
                 <button type="submit" class="danger-button">삭제</button>
             </form>
         </details>
@@ -45,7 +45,7 @@
         <p class="hint">{% if comment.author and not comment.author.is_deleted %}<a class="username-link" href="/users/{{ comment.author.username }}">{{ display_username(comment.author) }}</a>{% else %}{{ display_username(comment.author) }}{% endif %} · {{ comment.created_at|kst_time }}</p>
         <div>{{ comment.content|rich_text }}</div>
         {% if user and (user.is_admin or comment.author_id == user.id) %}
-        <form class="inline-actions" action="/boards/posts/{{ post.id }}/comments/{{ comment.id }}/delete" method="post" onsubmit="return confirm('이 댓글을 삭제할까요?');">
+        <form class="inline-actions" action="/boards/posts/{{ post.id }}/comments/{{ comment.id }}/delete" method="post" data-confirm="이 댓글을 삭제할까요?">
             <button type="submit" class="danger-button small-button">삭제</button>
         </form>
         {% endif %}

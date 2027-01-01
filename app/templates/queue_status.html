@@ -57,7 +57,7 @@
     </table>
 </section>
 
-<script>
+<script nonce="{{ request.state.script_nonce }}">
 async function refreshQueueStatus() {
     try {
         const response = await fetch('/api/queue/status');

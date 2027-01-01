@@ -33,10 +33,10 @@
     <p class="hint">코드 공개 설정 · {% if submission.contest_id %}대회 제출 비공개{% elif submission.problem.force_private_submission %}문제 강제 비공개{% else %}{{ visibility_label(submission.visibility) }}{% endif %}</p>
 {% if user and user.is_admin %}
 <a class="btn" href="/admin/timing?submission={{ submission.id }}">테스트별 성능 · 재채점 이력</a>
-<form action="/admin/submissions/{{ submission.id }}/rejudge" method="post" class="inline-actions" onsubmit="return confirmDanger(this, '재채점하겠습니다', '이 제출을 재채점 큐에 넣습니다.');">
+<form action="/admin/submissions/{{ submission.id }}/rejudge" method="post" class="inline-actions" data-phrase="재채점하겠습니다" data-confirm="이 제출을 재채점 큐에 넣습니다.">
     <button type="submit">이 제출 재채점</button>
 </form>
-<form action="/admin/submissions/{{ submission.id }}/delete" method="post" class="inline-actions" onsubmit="return confirmDanger(this, '제출을 삭제하겠습니다', '이 제출 기록을 삭제합니다.');">
+<form action="/admin/submissions/{{ submission.id }}/delete" method="post" class="inline-actions" data-phrase="제출을 삭제하겠습니다" data-confirm="이 제출 기록을 삭제합니다.">
     <button type="submit" class="danger">이 제출 삭제</button>
 </form>
 {% endif %}
@@ -63,7 +63,7 @@
 </section>
 
 {% if submission.judge_status not in ["DONE", "FAILED"] %}
-<script>
+<script nonce="{{ request.state.script_nonce }}">
 const submissionId = {{ submission.id }};
 function applySubmissionStatus(data) {
     const resultEl = document.getElementById("judge-result");
