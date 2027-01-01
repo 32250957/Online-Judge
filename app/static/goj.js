@@ -109,7 +109,7 @@
         };
     });
 
-    const order = $('[data-order]');
+    const order = $('form[data-order]');
     if (order) {
         const field = order.elements.ordered_problem_ids;
         field.hidden = true;

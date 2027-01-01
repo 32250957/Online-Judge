@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app import signup
-from app.models import AuthBucket, UsedFactor, WebSession, User
+from app.models import AuthBucket, LoginChallenge, UsedFactor, WebSession, User
 from app.notifications import audit_log
 from app.security import hash_password, verify_password
 
@@ -18,7 +18,7 @@ DUMMY_HASH = hash_password(secrets.token_hex(32))
 ADMIN_IDLE = timedelta(minutes=30)
 CONFIRM_FOR = timedelta(minutes=10)
 SOURCE_LIMIT = 120
-TRANSIENT = {WebSession.__tablename__, AuthBucket.__tablename__, UsedFactor.__tablename__}
+TRANSIENT = {LoginChallenge.__tablename__, WebSession.__tablename__, AuthBucket.__tablename__, UsedFactor.__tablename__}
 
 
 def factor_key(user):
@@ -85,20 +85,84 @@ def reserve(db, request, name, now):
     return 0
 
 
-def authenticate(db, request, username, password, code, now, *, expected_id=None):
+def password_check(db, request, username, password, now, *, expected_id=None):
     wait = reserve(db, request, username, now)
     if wait:
         return None, wait
     user = db.query(User).filter_by(username=username, is_deleted=False).populate_existing().first()
     valid = verify_password(password, user.password_hash if user else DUMMY_HASH)
-    if (not user or not valid or (expected_id is not None and user.id != expected_id)
-            or not factor_ok(db, user, code, now)):
+    if not user or not valid or (expected_id is not None and user.id != expected_id):
         if user:
             audit_log(db, request, None, "login_failed", "user", user.id, "인증 실패")
         db.commit()
         return None, 0
-    db.query(AuthBucket).filter_by(key=signup.tag("signin-account", username)).delete(synchronize_session=False)
     return user, 0
+
+
+def clear_failures(db, user):
+    db.query(AuthBucket).filter_by(key=signup.tag("signin-account", user.username)).delete(synchronize_session=False)
+
+
+def authenticate(db, request, username, password, code, now, *, expected_id):
+    user, wait = password_check(db, request, username, password, now, expected_id=expected_id)
+    if not user:
+        return None, wait
+    if not factor_ok(db, user, code, now):
+        audit_log(db, request, None, "login_failed", "user", user.id, "인증 실패")
+        db.commit()
+        return None, 0
+    clear_failures(db, user)
+    return user, 0
+
+
+def challenge_binding(user):
+    return signup.tag("login-binding", signup.credential(user), user.username, fingerprint(user))
+
+
+def cancel_challenge(db, request):
+    token = request.session.pop("pending_login", None)
+    if token:
+        db.query(LoginChallenge).filter_by(digest=signup.tag("pending", token)).delete(synchronize_session=False)
+
+
+def begin_challenge(db, request, user, now):
+    db.query(LoginChallenge).filter(LoginChallenge.expires_at <= now).delete(synchronize_session=False)
+    token = secrets.token_urlsafe(32)
+    request.session["pending_login"] = token
+    db.add(LoginChallenge(digest=signup.tag("pending", token), user_id=user.id,
+                          binding=challenge_binding(user), expires_at=now + timedelta(minutes=3)))
+    db.commit()
+
+
+def finish_challenge(db, request, code, now):
+    """Return (verified user, may retry). The caller commits a success with session issuance."""
+    token = request.session.get("pending_login")
+    if not token:
+        return None, False
+    challenge = db.query(LoginChallenge).filter_by(
+        digest=signup.tag("pending", token)).with_for_update().first()
+    if not challenge:
+        request.session.pop("pending_login", None)
+        return None, False
+    user = db.get(User, challenge.user_id)
+    if (challenge.expires_at <= now or not user or user.is_deleted or not factor_key(user)
+            or challenge.binding != challenge_binding(user)):
+        db.delete(challenge)
+        request.session.pop("pending_login", None)
+        db.commit()
+        return None, False
+    if not factor_ok(db, user, code, now):
+        challenge.attempts += 1
+        retry = challenge.attempts < 5
+        if not retry:
+            db.delete(challenge)
+            request.session.pop("pending_login", None)
+        audit_log(db, request, None, "login_failed", "user", user.id, "인증 앱 확인 실패")
+        db.commit()
+        return None, retry
+    db.delete(challenge)
+    request.session.pop("pending_login", None)
+    return user, False
 
 
 def key_of(request):
@@ -111,6 +175,7 @@ def revoke(db, request):
 
 
 def revoke_all(db, uid):
+    db.query(LoginChallenge).filter_by(user_id=uid).delete(synchronize_session=False)
     db.query(WebSession).filter_by(user_id=uid).delete(synchronize_session=False)
 
 

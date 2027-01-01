@@ -319,9 +319,24 @@
         {% if user and (user.id == target.id or user.is_admin) %}
         <section class="profile-tab-panel" data-tab-panel="settings">
             <section id="profile-settings" class="profile-v3-card profile-v3-settings-card">
-                <h3>설정</h3>
-                {% if user and user.id == target.id %}
-                <div class="profile-v3-danger-zone only-danger">
+                {% if user.id == target.id %}
+                <h3>로그인 아이디</h3>
+                {% if user.is_admin %}
+                <a class="button secondary" href="/admin/security?account={{ user.id }}#username">관리자 아이디 변경</a>
+                {% elif target.username_change_after and target.username_change_after > local_now %}
+                <p class="hint">아이디는 6개월마다 변경할 수 있어요.</p>
+                <p>다음 변경 가능 시각 <strong>{{ target.username_change_after|plain_time }} KST</strong></p>
+                {% else %}
+                <form class="handle-form" method="post" action="/account/username">
+                    {{ csrf_input(request) }}
+                    <p class="hint">아이디를 바꾸면 6개월 동안 다시 바꿀 수 없어요. 기존 프로필 주소가 바뀌며 모든 기기에서 로그아웃됩니다. 제출 기록과 레이팅은 유지돼요.</p>
+                    {% if rename_error %}<p class="error-box" role="alert">{{ rename_error }}</p>{% endif %}
+                    <label>새 아이디<input name="username" placeholder="영문, 숫자, 밑줄(_) 4~20자" autocomplete="off" pattern="[A-Za-z0-9_]{4,20}" required></label>
+                    <label>현재 비밀번호<input type="password" name="password" autocomplete="current-password" required></label>
+                    <button class="btn primary" type="submit">아이디 변경</button>
+                </form>
+                {% endif %}
+                <div class="profile-v3-danger-zone">
                     <h3>계정 탈퇴</h3>
                     {% if delete_error %}<div class="error-box">{{ delete_error }}</div>{% endif %}
                     <p class="hint">탈퇴하면 로그인할 수 없고 아이디는 다른 사용자가 다시 사용할 수 있습니다. 기존 제출 기록, 게시글, 댓글은 유지되며 작성자는 탈퇴한 사용자로 표시됩니다.</p>
@@ -334,7 +349,10 @@
                     </form>
                 </div>
                 {% else %}
-                <p class="hint">설정할 수 있는 항목이 없습니다.</p>
+                <h3>회원 관리</h3>
+                <a class="button secondary" href="/admin/users?member={{ target.id }}">기본 정보</a>
+                <a class="button secondary" href="/admin/users?member={{ target.id }}#limits">제출 제한</a>
+                <a class="button secondary" href="{{ '/admin/security?account=' if target.is_admin else '/admin/users?member=' }}{{ target.id }}#username">아이디 변경</a>
                 {% endif %}
             </section>
         </section>
@@ -440,6 +458,9 @@ document.querySelectorAll('[data-profile-tabs] button').forEach((button) => {
         if (panel) panel.classList.add('active');
     });
 });
+if (location.hash === '#profile-settings' || document.querySelector('#profile-settings [role=alert]')) {
+    document.querySelector('[data-tab-target="settings"]')?.click();
+}
 document.querySelectorAll('[data-tag-toggle]').forEach((button) => {
     button.addEventListener('click', () => {
         const key = button.dataset.tagToggle;

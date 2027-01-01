@@ -23,6 +23,7 @@ class User(Base):
     username = Column(String(50), unique=True, nullable=False)
     password_hash = Column(String(255), nullable=False)
     is_admin = Column(Boolean, nullable=False, default=False)
+    username_change_after = Column(DateTime, nullable=True)  # KST wall time
     submit_banned_until = Column(DateTime(timezone=False), nullable=True)
     ban_reason = Column(Text, nullable=True)
     profile_background_url = Column(String(500), nullable=False, default="")
@@ -527,6 +528,16 @@ class CodeRun(Base):
     runtime_ms = Column(Integer)
     memory_kb = Column(Integer)
     truncated = Column(Boolean)
+
+
+class LoginChallenge(Base):
+    """A password was verified, but no login session has been issued."""
+    __tablename__ = "login_challenges"
+    digest = Column(String(64), primary_key=True)
+    user_id = Column(Integer, nullable=False, index=True)
+    binding = Column(String(64), nullable=False)
+    expires_at = Column(DateTime, nullable=False, index=True)
+    attempts = Column(Integer, nullable=False, default=0)
 
 
 class WebSession(Base):

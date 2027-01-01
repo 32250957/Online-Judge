@@ -995,3 +995,9 @@ body:has(.site-footer)>main { min-height:calc(100svh - 145px) }
 .account-list form { margin:0; display:block }
 .account-list form button { display:block; width:100%; padding:9px 12px; border:0; border-radius:7px; color:inherit; background:transparent; font:inherit; font-size:.92rem; text-align:left; cursor:pointer }
 .account-list form button:is(:hover,:focus-visible) { background:var(--on) }
+
+.profile-v3 .handle-form { display:grid; gap:16px; max-width:34rem }
+.profile-v3 .handle-form label { display:grid; gap:6px; min-width:0 }
+.profile-v3 .handle-form input { width:100%; min-width:0 }
+.profile-v3 .handle-form button { justify-self:start }
+.profile-v3 .profile-v3-danger-zone h3 { color:var(--red) }
